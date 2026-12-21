@@ -179,3 +179,17 @@ php adg/tests/SolicitudesProveedores/DominioTest.php
 ```
 
 Cubren escapado SQL, máquina de estados, permisos por rol, plantillas Excel, validador y adjuntos. No requieren base de datos.
+
+---
+
+## Notificaciones por correo
+
+`Infraestructura/Notificacion/NotificadorCorreo.php` envía correos con `Enviar_email_notificacion()` de `adg/resources/Email.php` (PHPMailer). Se configura en `config.php` → `correo` (`activo`, `remitente`, `roles_nuevas`, `confirmar_al_proveedor`, `url_modulo`, `logos`).
+
+| Evento | Destinatario |
+|---|---|
+| Solicitud creada | Gerentes (rol 118) de la organización de la solicitud, y confirmación al proveedor que la creó |
+| Mercadeo comenta (no notas internas) | Proveedor que creó la solicitud |
+| Mercadeo cambia el estado | Proveedor que creó la solicitud (incluye el comentario, si lo hay) |
+
+El logo del correo depende de la organización de venta (1000 → `logo_cm.jpg`, 2000 → `logo_roma.jpg`). Un fallo de envío se registra en el log de PHP y no interrumpe la operación. Requiere que `PASS` esté definido en `resources/Email.php`. Para apagarlo: `'activo' => false`.

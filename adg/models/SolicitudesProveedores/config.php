@@ -52,6 +52,25 @@ return array(
     // Plantillas Excel
     'max_filas_excel' => 3000,
 
+    // Notificaciones por correo (usa Enviar_email_notificacion() de adg/resources/Email.php, PHPMailer)
+    'correo' => array(
+        'activo'    => true,
+        'remitente' => 'Solicitudes de Proveedores',
+        // Ruta de Email.php (en el servidor: /var/www/adg/resources/Email.php)
+        'ruta_email' => dirname(dirname(dirname(__FILE__))) . '/resources/Email.php',
+        // Roles de mercadeo que reciben el aviso de una solicitud nueva (de la organizacion de la solicitud)
+        'roles_nuevas' => array(118),
+        // Enviar tambien una confirmacion de recibido al proveedor que creo la solicitud
+        'confirmar_al_proveedor' => true,
+        // URL de la pantalla del modulo para el boton del correo (se le agrega ?id=N). Vacio = sin boton.
+        'url_modulo' => '',
+        // Logo por organizacion de venta
+        'logos' => array(
+            '1000' => 'https://www.pwmultiroma.com/adg/resources/images/logo_cm.jpg',
+            '2000' => 'https://www.pwmultiroma.com/adg/resources/images/logo_roma.jpg',
+        ),
+    ),
+
     // Semaforo de antiguedad (horas) para solicitudes abiertas en la bandeja/dashboard
     'sla_horas' => array('alerta' => 24, 'critico' => 72),
 

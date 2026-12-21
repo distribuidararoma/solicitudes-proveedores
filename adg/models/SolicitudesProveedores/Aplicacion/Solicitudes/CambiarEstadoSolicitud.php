@@ -99,6 +99,7 @@ class CambiarEstadoSolicitud
 
         $this->notificador->notificar('SOLICITUD_ESTADO', array(
             'id' => $s->id(), 'estado' => $s->estado(), 'anterior' => $estadoAnterior, 'actor' => $actor->id(),
+            'actor_es_proveedor' => $actor->esProveedor(), 'comentario' => $datos['comentario'],
         ));
         return array('id' => $s->id(), 'estado' => $s->estado());
     }

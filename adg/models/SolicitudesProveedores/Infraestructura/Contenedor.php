@@ -17,6 +17,7 @@ use SolicitudesProveedores\Dominio\Excepcion\DominioException;
 use SolicitudesProveedores\Dominio\Plantilla\RegistroPlantillas;
 use SolicitudesProveedores\Dominio\PoliticaAcceso;
 use SolicitudesProveedores\Dominio\ReglasAdjunto;
+use SolicitudesProveedores\Infraestructura\Notificacion\NotificadorCorreo;
 use SolicitudesProveedores\Infraestructura\Notificacion\NotificadorNulo;
 use SolicitudesProveedores\Infraestructura\Persistencia\ConexionMssql;
 use SolicitudesProveedores\Infraestructura\Persistencia\MssqlCatalogoRepositorio;
@@ -81,7 +82,12 @@ class Contenedor
         $this->registrar('politica', function () use ($cfg) { return new PoliticaAcceso($cfg); });
         $this->registrar('plantillas', function () { return RegistroPlantillas::predeterminado(); });
         $this->registrar('reglas_adjunto', function () use ($cfg) { return new ReglasAdjunto($cfg['adjuntos']); });
-        $this->registrar('notificador', function () { return new NotificadorNulo(); });
+        $this->registrar('notificador', function ($c) use ($cfg) {
+            if (empty($cfg['correo']['activo'])) {
+                return new NotificadorNulo();
+            }
+            return new NotificadorCorreo($c->obtener('repo.solicitudes'), $c->obtener('repo.catalogo'), $cfg);
+        });
         $this->registrar('transaccion', function () use ($db) { return new MssqlTransaccion($db); });
 
         $this->registrar('repo.tipos', function () use ($db) { return new MssqlTipoSolicitudRepositorio($db); });

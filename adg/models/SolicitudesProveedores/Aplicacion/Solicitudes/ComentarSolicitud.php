@@ -69,7 +69,10 @@ class ComentarSolicitud
         });
 
         if (!$interno) {
-            $this->notificador->notificar('SOLICITUD_COMENTARIO', array('id' => $s->id(), 'actor' => $actor->id()));
+            $this->notificador->notificar('SOLICITUD_COMENTARIO', array(
+                'id' => $s->id(), 'actor' => $actor->id(), 'actor_es_proveedor' => $actor->esProveedor(),
+                'comentario' => $texto, 'adjuntos' => count($adjuntos),
+            ));
         }
         return array('id' => $comentarioId);
     }

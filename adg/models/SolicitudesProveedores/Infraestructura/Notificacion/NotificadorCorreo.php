@@ -1,0 +1,225 @@
+<?php
+namespace SolicitudesProveedores\Infraestructura\Notificacion;
+
+use SolicitudesProveedores\Dominio\EstadoSolicitud;
+use SolicitudesProveedores\Dominio\Puerto\CatalogoRepositorio;
+use SolicitudesProveedores\Dominio\Puerto\Notificador;
+use SolicitudesProveedores\Dominio\Puerto\SolicitudRepositorio;
+
+/**
+ * Envia correos con la funcion Enviar_email_notificacion() de adg/resources/Email.php (PHPMailer).
+ *
+ *  SOLICITUD_CREADA      -> mercadeo (gerentes de la organizacion) y, opcionalmente, confirmacion al proveedor
+ *  SOLICITUD_COMENTARIO  -> proveedor, cuando responde mercadeo (no las notas internas)
+ *  SOLICITUD_ESTADO      -> proveedor, cuando mercadeo cambia el estado (con su comentario, si lo hay)
+ *
+ * Un fallo de correo NUNCA interrumpe la operacion: se registra en el log de PHP y se continua.
+ */
+class NotificadorCorreo implements Notificador
+{
+    private $solicitudes;
+    private $catalogo;
+    private $config;
+    private $remitente;
+
+    /** @var callable function ($titulo, $html, $remitente, $destinatarios "a;b") : string JSON o '' */
+    private $emisor;
+
+    public function __construct(SolicitudRepositorio $solicitudes, CatalogoRepositorio $catalogo, array $config, $emisor = null)
+    {
+        $this->solicitudes = $solicitudes;
+        $this->catalogo    = $catalogo;
+        $this->config      = $config;
+        $this->remitente   = $config['correo']['remitente'];
+        $this->emisor      = $emisor !== null ? $emisor : array($this, 'emitirConPhpMailer');
+    }
+
+    public function notificar($evento, array $datos)
+    {
+        $cfg = $this->config['correo'];
+        if (empty($cfg['activo'])) {
+            return;
+        }
+        try {
+            $s = $this->solicitudes->obtenerVista((int) $datos['id']);
+            if ($s === null) {
+                return;
+            }
+            switch ($evento) {
+                case 'SOLICITUD_CREADA':
+                    $this->alCrearse($s);
+                    break;
+                case 'SOLICITUD_COMENTARIO':
+                    $this->alResponder($s, $datos, 'Mercadeo respondio su solicitud #' . $s['ID'], 'Mercadeo respondio su solicitud', null);
+                    break;
+                case 'SOLICITUD_ESTADO':
+                    $this->alCambiarEstado($s, $datos);
+                    break;
+            }
+        } catch (\Exception $e) {
+            error_log('[SolicitudesProveedores] Correo ' . $evento . ': ' . $e->getMessage());
+        }
+    }
+
+    // ------------------------------------------------------------------ eventos
+
+    private function alCrearse(array $s)
+    {
+        $cfg = $this->config['correo'];
+        $detalle = array(
+            'Solicitud'   => '#' . $s['ID'] . ' - ' . $s['ASUNTO'],
+            'Tipo'        => $s['TIPO'],
+            'Proveedor'   => $s['PROVEEDOR'] . ' (' . $s['CODIGO_SAP_PROVEEDOR'] . ')',
+            'Creada por'  => $s['USUARIO'],
+        );
+        if (!empty($s['EVENTO'])) {
+            $detalle['Evento comercial'] = $s['EVENTO'];
+        }
+
+        $gestores = $this->emailsGestores($cfg['roles_nuevas'], (string) $s['ORGANIZACION_VENTA']);
+        $this->enviar(
+            'Nueva solicitud de proveedor #' . $s['ID'] . ' - ' . $s['ASUNTO'],
+            $this->plantilla($s, 'Nueva solicitud de proveedor', 'Un proveedor registro una nueva solicitud.', $detalle, $s['OBSERVACION'], 'Revisar solicitud'),
+            $gestores
+        );
+
+        if (!empty($cfg['confirmar_al_proveedor'])) {
+            $this->enviar(
+                'Recibimos su solicitud #' . $s['ID'],
+                $this->plantilla($s, 'Recibimos su solicitud', 'Su solicitud fue registrada y sera atendida por el equipo de mercadeo. Le avisaremos por este medio cuando haya una respuesta.', $detalle, null, 'Ver mi solicitud'),
+                array($s['USUARIO_EMAIL'])
+            );
+        }
+    }
+
+    private function alResponder(array $s, array $datos, $asunto, $titulo, $extra)
+    {
+        if ($this->esDelProveedor($datos)) {
+            return;
+        }
+        $detalle = array(
+            'Solicitud' => '#' . $s['ID'] . ' - ' . $s['ASUNTO'],
+            'Tipo'      => $s['TIPO'],
+            'Estado'    => EstadoSolicitud::etiqueta($s['ESTADO']),
+        );
+        if ($extra !== null) {
+            $detalle = array_merge($detalle, $extra);
+        }
+        $texto = isset($datos['comentario']) ? trim($datos['comentario']) : '';
+        if (!empty($datos['adjuntos'])) {
+            $texto .= ($texto !== '' ? "\n\n" : '') . '(' . (int) $datos['adjuntos'] . ' archivo(s) adjunto(s): ingrese al modulo para verlos)';
+        }
+        $this->enviar($asunto, $this->plantilla($s, $titulo, null, $detalle, $texto, 'Ver respuesta'), array($s['USUARIO_EMAIL']));
+    }
+
+    private function alCambiarEstado(array $s, array $datos)
+    {
+        $nuevo    = isset($datos['estado']) ? $datos['estado'] : $s['ESTADO'];
+        $anterior = isset($datos['anterior']) ? $datos['anterior'] : '';
+        $this->alResponder(
+            $s, $datos,
+            'Su solicitud #' . $s['ID'] . ' ahora esta: ' . EstadoSolicitud::etiqueta($nuevo),
+            'Actualizacion de su solicitud',
+            array('Cambio de estado' => EstadoSolicitud::etiqueta($anterior) . ' -> ' . EstadoSolicitud::etiqueta($nuevo))
+        );
+    }
+
+    /** El actor es el propio proveedor (o un usuario sin rol de mercadeo): no se le escribe al proveedor. */
+    private function esDelProveedor(array $datos)
+    {
+        return !empty($datos['actor_es_proveedor']);
+    }
+
+    // ------------------------------------------------------------------ destinatarios
+
+    private function emailsGestores(array $roles, $organizacion)
+    {
+        $filas = $this->catalogo->listarGestores($roles, trim($organizacion));
+        $lista = array();
+        foreach ($filas as $f) {
+            $lista[] = $f['EMAIL'];
+        }
+        return $lista;
+    }
+
+    // ------------------------------------------------------------------ envio
+
+    private function enviar($asunto, $html, array $destinatarios)
+    {
+        $validos = array();
+        foreach ($destinatarios as $d) {
+            $d = trim((string) $d);
+            if ($d !== '' && filter_var($d, FILTER_VALIDATE_EMAIL) && !in_array(strtolower($d), $validos, true)) {
+                $validos[] = strtolower($d);
+            }
+        }
+        if (empty($validos)) {
+            error_log('[SolicitudesProveedores] Correo "' . $asunto . '" sin destinatarios validos');
+            return;
+        }
+        $respuesta = call_user_func($this->emisor, $asunto, $html, $this->remitente, implode(';', $validos));
+        $json = json_decode((string) $respuesta, true);
+        if (!is_array($json) || !isset($json['Tipo']) || $json['Tipo'] !== 'success') {
+            error_log('[SolicitudesProveedores] Correo "' . $asunto . '" no enviado: ' . (is_array($json) && isset($json['Msj']) ? $json['Msj'] : $respuesta));
+        }
+    }
+
+    /** Usa Enviar_email_notificacion() y captura su "echo" para no ensuciar la respuesta JSON del modulo. */
+    public function emitirConPhpMailer($titulo, $html, $remitente, $destinatarios)
+    {
+        $archivo = $this->config['correo']['ruta_email'];
+        if (!function_exists('Enviar_email_notificacion')) {
+            if (!is_file($archivo)) {
+                return json_encode(array('Tipo' => 'error', 'Msj' => 'No existe ' . $archivo));
+            }
+            require_once $archivo;
+        }
+        ob_start();
+        try {
+            \Enviar_email_notificacion($titulo, $html, $remitente, $destinatarios);
+        } catch (\Exception $e) {
+            ob_end_clean();
+            return json_encode(array('Tipo' => 'error', 'Msj' => $e->getMessage()));
+        }
+        return ob_get_clean();
+    }
+
+    // ------------------------------------------------------------------ HTML
+
+    private function plantilla(array $s, $titulo, $intro, array $detalle, $texto, $textoBoton)
+    {
+        $cfg   = $this->config['correo'];
+        $e     = function ($v) { return htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8'); };
+        $logos = $cfg['logos'];
+        $logo  = isset($logos[trim((string) $s['ORGANIZACION_VENTA'])]) ? $logos[trim((string) $s['ORGANIZACION_VENTA'])] : '';
+
+        $h  = '<div style="font-family:Arial,Helvetica,sans-serif;font-size:14px;color:#222;max-width:640px;margin:0 auto;border:1px solid #e3e3e3;border-radius:6px;overflow:hidden">';
+        $h .= '<div style="padding:16px 20px;border-bottom:3px solid #1a5fb4;background:#fff">';
+        if ($logo !== '') {
+            $h .= '<img src="' . $e($logo) . '" alt="Logo" style="max-height:60px;max-width:240px;display:block">';
+        }
+        $h .= '</div><div style="padding:20px">';
+        $h .= '<h2 style="margin:0 0 12px;font-size:18px;color:#1a5fb4">' . $e($titulo) . '</h2>';
+        if ($intro) {
+            $h .= '<p style="margin:0 0 14px">' . $e($intro) . '</p>';
+        }
+        $h .= '<table style="border-collapse:collapse;width:100%;margin-bottom:14px">';
+        foreach ($detalle as $k => $v) {
+            $h .= '<tr><td style="padding:6px 10px;background:#f4f6f8;border:1px solid #e3e3e3;width:32%"><b>' . $e($k) . '</b></td>'
+                . '<td style="padding:6px 10px;border:1px solid #e3e3e3">' . $e($v) . '</td></tr>';
+        }
+        $h .= '</table>';
+        if ($texto !== null && trim($texto) !== '') {
+            $h .= '<div style="padding:10px 14px;background:#f9f9f9;border-left:4px solid #1a5fb4;margin-bottom:16px">'
+                . nl2br($e(trim($texto))) . '</div>';
+        }
+        if (!empty($cfg['url_modulo'])) {
+            $sep = strpos($cfg['url_modulo'], '?') === false ? '?' : '&';
+            $h .= '<p><a href="' . $e($cfg['url_modulo'] . $sep . 'id=' . (int) $s['ID']) . '" style="display:inline-block;padding:10px 18px;background:#1a5fb4;color:#fff;text-decoration:none;border-radius:4px">'
+                . $e($textoBoton) . '</a></p>';
+        }
+        $h .= '<p style="color:#888;font-size:12px;margin-top:20px">Mensaje automatico, por favor no responda a este correo.</p>';
+        $h .= '</div></div>';
+        return $h;
+    }
+}
