@@ -44,6 +44,7 @@ class NotificadorCorreo implements Notificador
         try {
             $s = $this->solicitudes->obtenerVista((int) $datos['id']);
             if ($s === null) {
+                $this->log('ERROR ' . $evento . ' #' . $datos['id'] . ': no se encontro la solicitud');
                 return;
             }
             switch ($evento) {
@@ -61,7 +62,20 @@ class NotificadorCorreo implements Notificador
                     break;
             }
         } catch (\Exception $e) {
-            error_log('[SolicitudesProveedores] Correo ' . $evento . ': ' . $e->getMessage());
+            $this->log('ERROR ' . $evento . ' #' . $datos['id'] . ': ' . $e->getMessage() . ' (' . basename($e->getFile()) . ':' . $e->getLine() . ')');
+        } catch (\Throwable $e) {
+            $this->log('ERROR ' . $evento . ' #' . $datos['id'] . ': ' . $e->getMessage() . ' (' . basename($e->getFile()) . ':' . $e->getLine() . ')');
+        }
+    }
+
+    /** Bitacora: archivo configurado + error_log de PHP. Nunca lanza excepciones. */
+    private function log($linea)
+    {
+        $linea = '[SolicitudesProveedores] ' . $linea;
+        error_log($linea);
+        $archivo = isset($this->config['correo']['archivo_log']) ? $this->config['correo']['archivo_log'] : '';
+        if ($archivo !== '') {
+            @file_put_contents($archivo, date('Y-m-d H:i:s') . ' ' . $linea . "\n", FILE_APPEND);
         }
     }
 
@@ -199,13 +213,16 @@ class NotificadorCorreo implements Notificador
             }
         }
         if (empty($validos)) {
-            error_log('[SolicitudesProveedores] Correo "' . $asunto . '" sin destinatarios validos');
+            $this->log('ERROR "' . $asunto . '": sin destinatarios validos (recibidos: ' . json_encode($destinatarios) . ')');
             return;
         }
         $respuesta = call_user_func($this->emisor, $asunto, $html, $this->remitente, implode(';', $validos));
         $json = json_decode((string) $respuesta, true);
         if (!is_array($json) || !isset($json['Tipo']) || $json['Tipo'] !== 'success') {
-            error_log('[SolicitudesProveedores] Correo "' . $asunto . '" no enviado: ' . (is_array($json) && isset($json['Msj']) ? $json['Msj'] : $respuesta));
+            $this->log('ERROR "' . $asunto . '" para ' . implode(';', $validos) . ': '
+                . (is_array($json) && isset($json['Msj']) ? $json['Msj'] : 'respuesta inesperada de Email.php: [' . trim(strip_tags((string) $respuesta)) . ']'));
+        } else {
+            $this->log('OK "' . $asunto . '" enviado a ' . implode(';', $validos));
         }
     }
 
@@ -225,6 +242,9 @@ class NotificadorCorreo implements Notificador
         } catch (\Exception $e) {
             ob_end_clean();
             return json_encode(array('Tipo' => 'error', 'Msj' => $e->getMessage()));
+        } catch (\Throwable $e) {
+            ob_end_clean();
+            return json_encode(array('Tipo' => 'error', 'Msj' => get_class($e) . ': ' . $e->getMessage() . ' (' . basename($e->getFile()) . ':' . $e->getLine() . ')'));
         }
         return ob_get_clean();
     }

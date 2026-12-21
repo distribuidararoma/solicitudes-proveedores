@@ -64,6 +64,8 @@ return array(
     // Notificaciones por correo (usa Enviar_email_notificacion() de adg/resources/Email.php, PHPMailer)
     'correo' => array(
         'activo'    => true,
+        // Bitacora de cada intento de envio y su error (carpeta logs de adg). Vacio = solo error_log de PHP
+        'archivo_log' => dirname(dirname(dirname(__FILE__))) . '/logs/solicitudes-proveedores-correo.log',
         'remitente' => 'Solicitudes de Proveedores',
         // Ruta de Email.php (en el servidor: /var/www/adg/resources/Email.php)
         'ruta_email' => dirname(dirname(dirname(__FILE__))) . '/resources/Email.php',
