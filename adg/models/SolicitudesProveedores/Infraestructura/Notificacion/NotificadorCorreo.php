@@ -7,7 +7,7 @@ use SolicitudesProveedores\Dominio\Puerto\Notificador;
 use SolicitudesProveedores\Dominio\Puerto\SolicitudRepositorio;
 
 /**
- * Envia correos con la funcion Enviar_email_notificacion() de adg/resources/Email.php (PHPMailer).
+ * Envia correos con la funcion Enviar_email_notificacion() de adg/resources/PHPMailer/Email.php (PHPMailer).
  *
  *  SOLICITUD_CREADA      -> mercadeo (gerentes de la organizacion) y, opcionalmente, confirmacion al proveedor
  *  SOLICITUD_COMENTARIO  -> proveedor, cuando responde mercadeo (no las notas internas)
@@ -234,6 +234,11 @@ class NotificadorCorreo implements Notificador
             if (!is_file($archivo)) {
                 return json_encode(array('Tipo' => 'error', 'Msj' => 'No existe ' . $archivo));
             }
+            // Email.php hace require 'PHPMailer/PHPMailerAutoload.php' (ruta relativa): se cubren
+            // las carpetas resources/ y resources/PHPMailer/ para que lo encuentre donde este
+            $carpeta = dirname($archivo);
+            $rutas   = array($carpeta, dirname($carpeta), dirname($carpeta) . '/PHPMailer');
+            set_include_path(implode(PATH_SEPARATOR, $rutas) . PATH_SEPARATOR . get_include_path());
             require_once $archivo;
         }
         ob_start();

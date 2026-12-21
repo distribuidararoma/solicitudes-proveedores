@@ -67,8 +67,8 @@ return array(
         // Bitacora de cada intento de envio y su error (carpeta logs de adg). Vacio = solo error_log de PHP
         'archivo_log' => dirname(dirname(dirname(__FILE__))) . '/logs/solicitudes-proveedores-correo.log',
         'remitente' => 'Solicitudes de Proveedores',
-        // Ruta de Email.php (en el servidor: /var/www/adg/resources/Email.php)
-        'ruta_email' => dirname(dirname(dirname(__FILE__))) . '/resources/Email.php',
+        // Ruta de Email.php (en el servidor: /var/www/adg/resources/PHPMailer/Email.php)
+        'ruta_email' => dirname(dirname(dirname(__FILE__))) . '/resources/PHPMailer/Email.php',
         // Roles de mercadeo que reciben el aviso de una solicitud nueva (de la organizacion de la solicitud)
         'roles_nuevas' => array(118),
         // Enviar tambien una confirmacion de recibido al proveedor que creo la solicitud
