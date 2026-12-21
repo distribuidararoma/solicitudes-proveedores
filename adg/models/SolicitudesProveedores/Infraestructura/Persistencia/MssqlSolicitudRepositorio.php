@@ -18,8 +18,9 @@ class MssqlSolicitudRepositorio implements SolicitudRepositorio
     {
         return $this->db->insertar(
             'INSERT INTO T_MER_SOLICITUDES_PROVEEDORES
-                (TIPO_ID, ASUNTO, OBSERVACION, ESTADO, CODIGO_SAP_PROVEEDOR, USUARIO_ID, ORGANIZACION_VENTA, OFICINA_VENTAS, EVENTO_ID)
-             VALUES (:tipo, :asunto, :obs, :estado, :sap, :usuario, :org, :ofi, :evento)',
+                (TIPO_ID, ASUNTO, OBSERVACION, ESTADO, CODIGO_SAP_PROVEEDOR, USUARIO_ID, ORGANIZACION_VENTA, OFICINA_VENTAS, EVENTO_ID,
+                 FECHA_INICIO, FECHA_FIN)
+             VALUES (:tipo, :asunto, :obs, :estado, :sap, :usuario, :org, :ofi, :evento, :f_ini, :f_fin)',
             array(
                 'tipo'    => $s->tipoId(),
                 'asunto'  => $s->asunto(),
@@ -30,6 +31,8 @@ class MssqlSolicitudRepositorio implements SolicitudRepositorio
                 'org'     => $s->organizacion() === '' ? null : $s->organizacion(),
                 'ofi'     => $s->oficina() === '' ? null : $s->oficina(),
                 'evento'  => $s->eventoId(),
+                'f_ini'   => $s->fechaInicio() ? SqlComun::fechaSql($s->fechaInicio()) : null,
+                'f_fin'   => $s->fechaFin() ? SqlComun::fechaSql($s->fechaFin()) : null,
             )
         );
     }
@@ -37,8 +40,9 @@ class MssqlSolicitudRepositorio implements SolicitudRepositorio
     public function obtener($id)
     {
         $f = $this->db->fila(
-            'SELECT S.ID, S.TIPO_ID, S.ASUNTO, S.ESTADO, S.CODIGO_SAP_PROVEEDOR, S.USUARIO_ID,
-                    S.ORGANIZACION_VENTA, S.OFICINA_VENTAS, S.ASIGNADO_A, T.PROCESO_ID
+            'SELECT S.ID, S.TIPO_ID, S.ASUNTO, CAST(S.OBSERVACION AS VARCHAR(MAX)) AS OBSERVACION, S.ESTADO, S.CODIGO_SAP_PROVEEDOR, S.USUARIO_ID,
+                    S.ORGANIZACION_VENTA, S.OFICINA_VENTAS, S.ASIGNADO_A, T.PROCESO_ID,
+                    CONVERT(varchar(10), S.FECHA_INICIO, 120) AS FECHA_INICIO, CONVERT(varchar(10), S.FECHA_FIN, 120) AS FECHA_FIN
                FROM T_MER_SOLICITUDES_PROVEEDORES S
               INNER JOIN T_MER_TIPOS_SOLICITUD_PROV T ON T.ID = S.TIPO_ID
               WHERE S.ID = :id',
@@ -55,12 +59,20 @@ class MssqlSolicitudRepositorio implements SolicitudRepositorio
                     S.CODIGO_SAP_PROVEEDOR, TE.NOMBRES AS PROVEEDOR,
                     S.USUARIO_ID, U.NOMBRES + ' ' + U.APELLIDOS AS USUARIO, U.EMAIL AS USUARIO_EMAIL,
                     S.ORGANIZACION_VENTA, S.OFICINA_VENTAS, OV.DESCRIPCION AS OFICINA,
-                    S.ASIGNADO_A, A.NOMBRES + ' ' + A.APELLIDOS AS ASIGNADO,
+                    S.ASIGNADO_A, A.NOMBRES + ' ' + A.APELLIDOS AS ASIGNADO, A.EMAIL AS ASIGNADO_EMAIL,
                     S.EVENTO_ID, EV.NOMBRE AS EVENTO,
                     " . SqlComun::fecha('S.FECHA_CREACION') . " AS FECHA_CREACION,
                     " . SqlComun::fecha('S.FECHA_ASIGNACION') . " AS FECHA_ASIGNACION,
                     " . SqlComun::fecha('S.FECHA_INICIO_GESTION') . " AS FECHA_INICIO_GESTION,
                     " . SqlComun::fecha('S.FECHA_FINALIZACION') . " AS FECHA_FINALIZACION,
+                    " . SqlComun::fecha('S.FECHA_INICIO') . " AS FECHA_INICIO,
+                    " . SqlComun::fecha('S.FECHA_FIN') . " AS FECHA_FIN,
+                    " . SqlComun::fecha('S.FECHA_INICIO_EJECUCION') . " AS FECHA_INICIO_EJECUCION,
+                    " . SqlComun::fecha('S.FECHA_DEVOLUCION') . " AS FECHA_DEVOLUCION,
+                    " . SqlComun::fecha('S.FECHA_RESPUESTA') . " AS FECHA_RESPUESTA,
+                    S.RESPUESTA,
+                    " . SqlComun::DIAS_RESTANTES . " AS DIAS_RESTANTES,
+                    " . SqlComun::MIN_EJECUCION . " AS MIN_EJECUCION,
                     DATEDIFF(MINUTE, S.FECHA_CREACION, ISNULL(S.FECHA_FINALIZACION, GETDATE())) AS MINUTOS
              " . SqlComun::FROM_SOLICITUDES . "
              INNER JOIN T_CAL_PROCESOS P ON P.ID = T.PROCESO_ID
@@ -78,7 +90,8 @@ class MssqlSolicitudRepositorio implements SolicitudRepositorio
     {
         $this->db->ejecutar(
             'UPDATE T_MER_SOLICITUDES_PROVEEDORES
-                SET ASIGNADO_A = :asignado, FECHA_ASIGNACION = GETDATE(), FECHA_MODIFICACION = GETDATE()
+                SET ASIGNADO_A = :asignado, FECHA_ASIGNACION = GETDATE(), FECHA_MODIFICACION = GETDATE(),
+                    FECHA_INICIO_EJECUCION = ISNULL(FECHA_INICIO_EJECUCION, GETDATE())
               WHERE ID = :id',
             array('asignado' => $s->asignadoA(), 'id' => $s->id())
         );
@@ -91,10 +104,41 @@ class MssqlSolicitudRepositorio implements SolicitudRepositorio
             $extra = ', FECHA_INICIO_GESTION = ISNULL(FECHA_INICIO_GESTION, GETDATE())';
         } elseif ($s->estado() === EstadoSolicitud::FINALIZADO) {
             $extra = ', FECHA_FINALIZACION = GETDATE()';
+        } elseif ($s->estado() === EstadoSolicitud::DEVUELTO) {
+            // Pausa el tiempo de ejecucion hasta que el proveedor la reenvie
+            $extra = ', FECHA_DEVOLUCION = GETDATE()';
+        } elseif ($s->estado() === EstadoSolicitud::PENDIENTE) {
+            // Reenvio del proveedor: suma lo que estuvo en pausa y el tiempo vuelve a correr
+            // (en SQL Server el lado derecho usa los valores previos a la actualizacion)
+            $extra = ', MINUTOS_PAUSA = MINUTOS_PAUSA + ISNULL(DATEDIFF(MINUTE, FECHA_DEVOLUCION, GETDATE()), 0), FECHA_DEVOLUCION = NULL';
         }
         $this->db->ejecutar(
             'UPDATE T_MER_SOLICITUDES_PROVEEDORES SET ESTADO = :estado, FECHA_MODIFICACION = GETDATE()' . $extra . ' WHERE ID = :id',
             array('estado' => $s->estado(), 'id' => $s->id())
+        );
+    }
+
+    public function actualizarContenido(Solicitud $s)
+    {
+        $this->db->ejecutar(
+            'UPDATE T_MER_SOLICITUDES_PROVEEDORES
+                SET ASUNTO = :asunto, OBSERVACION = :obs, FECHA_INICIO = :f_ini, FECHA_FIN = :f_fin, FECHA_MODIFICACION = GETDATE()
+              WHERE ID = :id',
+            array(
+                'asunto' => $s->asunto(),
+                'obs'    => $s->observacion(),
+                'f_ini'  => $s->fechaInicio() ? SqlComun::fechaSql($s->fechaInicio()) : null,
+                'f_fin'  => $s->fechaFin() ? SqlComun::fechaSql($s->fechaFin()) : null,
+                'id'     => $s->id(),
+            )
+        );
+    }
+
+    public function guardarRespuesta($id, $texto)
+    {
+        $this->db->ejecutar(
+            'UPDATE T_MER_SOLICITUDES_PROVEEDORES SET RESPUESTA = :texto, FECHA_RESPUESTA = GETDATE() WHERE ID = :id',
+            array('texto' => $texto, 'id' => (int) $id)
         );
     }
 
@@ -124,12 +168,16 @@ class MssqlSolicitudRepositorio implements SolicitudRepositorio
             "SELECT * FROM (
                 SELECT ROW_NUMBER() OVER (ORDER BY $orden) AS RN,
                        S.ID, S.TIPO_ID, T.NOMBRE AS TIPO, T.PLANTILLA, S.ASUNTO, S.ESTADO,
-                       S.CODIGO_SAP_PROVEEDOR, TE.NOMBRES AS PROVEEDOR,
+                       S.CODIGO_SAP_PROVEEDOR, TE.NOMBRES AS PROVEEDOR, S.ORGANIZACION_VENTA AS ORGANIZACION,
                        U.NOMBRES + ' ' + U.APELLIDOS AS USUARIO,
                        S.ASIGNADO_A, A.NOMBRES + ' ' + A.APELLIDOS AS ASIGNADO,
                        S.EVENTO_ID, EV.NOMBRE AS EVENTO,
                        " . SqlComun::fecha('S.FECHA_CREACION') . " AS FECHA_CREACION,
                        " . SqlComun::fecha('S.FECHA_FINALIZACION') . " AS FECHA_FINALIZACION,
+                       " . SqlComun::fecha('S.FECHA_INICIO') . " AS FECHA_INICIO,
+                       " . SqlComun::fecha('S.FECHA_FIN') . " AS FECHA_FIN,
+                       " . SqlComun::DIAS_RESTANTES . " AS DIAS_RESTANTES,
+                       " . SqlComun::MIN_EJECUCION . " AS MIN_EJECUCION,
                        DATEDIFF(MINUTE, S.FECHA_CREACION, ISNULL(S.FECHA_FINALIZACION, GETDATE())) AS MINUTOS,
                        $colNov
                        (SELECT " . SqlComun::fecha('MAX(H.FECHA_CREACION)') . " FROM T_MER_SOLICITUDES_PROV_HISTORIAL H

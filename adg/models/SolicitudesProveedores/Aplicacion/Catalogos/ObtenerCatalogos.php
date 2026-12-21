@@ -43,9 +43,12 @@ class ObtenerCatalogos
                 'ruta_ftp'      => $adj['ruta_ftp'],
                 'max_mb'        => $adj['max_mb'],
                 'max_por_envio' => $adj['max_por_envio'],
+                'max_por_solicitud' => $adj['max_por_solicitud'],
                 'ext_gestion'   => $adj['ext_gestion'],
                 'ext_plantilla' => $adj['ext_plantilla'],
             ),
+            'limites'         => $this->config['limites'],
+            'organizaciones'  => $this->config['organizaciones'],
             'max_filas_excel' => $this->config['max_filas_excel'],
             'sla'             => $this->config['sla_horas'],
         );
@@ -56,8 +59,10 @@ class ObtenerCatalogos
         }
         if ($actor->esGestor()) {
             $roles = $this->config['roles'];
-            $org   = $this->config['gestor_filtra_por_organizacion'] ? $actor->organizacion() : '';
-            $datos['proveedores'] = $this->catalogo->listarProveedoresConSolicitudes(Alcance::para($actor, $this->config));
+            // Cada gestor solo ve a su organizacion (sin organizacion: lista vacia). Administrador: todas
+            $alcance = Alcance::para($actor, $this->config);
+            $org     = isset($alcance['organizacion']) ? $alcance['organizacion'] : '';
+            $datos['proveedores'] = $this->catalogo->listarProveedoresConSolicitudes($alcance);
             $datos['gestores']    = $this->catalogo->listarGestores(array($roles['gerente'], $roles['auxiliar']), $org);
         }
         if ($actor->esAdministrador()) {

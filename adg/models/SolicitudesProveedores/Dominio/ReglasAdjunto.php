@@ -22,10 +22,11 @@ class ReglasAdjunto
      * @param array $extPermitidas
      * @return array adjuntos normalizados
      */
-    public function normalizar(array $adjuntos, array $extPermitidas)
+    public function normalizar(array $adjuntos, array $extPermitidas, $max = null)
     {
-        if (count($adjuntos) > $this->config['max_por_envio']) {
-            throw new ValidacionException('Maximo ' . $this->config['max_por_envio'] . ' archivos por envio');
+        $max = $max === null ? (int) $this->config['max_por_envio'] : (int) $max;
+        if (count($adjuntos) > $max) {
+            throw new ValidacionException('Maximo ' . $max . ' archivos por envio', array('adjuntos' => 'Maximo ' . $max . ' archivos'));
         }
         $prefijoRuta = trim($this->config['ruta_ftp'], '/') . '/';
         $urlCarpeta  = rtrim($this->config['url_archivos'], '/') . '/';

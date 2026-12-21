@@ -172,8 +172,46 @@
   /* ------------------------------------------------------------------
      Estados y componentes pequenos
      ------------------------------------------------------------------ */
-  SP.ESTADOS = { PENDIENTE: 'Pendiente', EN_CURSO: 'En curso', FINALIZADO: 'Finalizado' };
-  SP.ACCION_ESTADO = { EN_CURSO: 'Iniciar gestion', FINALIZADO: 'Finalizar' };
+  SP.ESTADOS = { PENDIENTE: 'Pendiente', EN_CURSO: 'En curso', DEVUELTO: 'Devuelta', FINALIZADO: 'Finalizado' };
+  SP.ACCION_ESTADO = { EN_CURSO: 'Iniciar gestion', DEVUELTO: 'Devolver al proveedor', FINALIZADO: 'Finalizar' };
+
+  /** Limite de caracteres: solicitud y mensajes del proveedor / respuestas de mercadeo (los fija el servidor). */
+  SP.limites = { solicitud: 1500, mercadeo: 500 };
+
+  /**
+   * Contador "n / max" de un campo de texto. Avisa en rojo al llegar al limite.
+   * @param {jQuery} $campo textarea o input
+   * @param {jQuery} $salida elemento donde se escribe el contador
+   */
+  SP.contador = function ($campo, $salida, max) {
+    const pintar = function () {
+      const n = $campo.val().length;
+      $salida.text(n + ' / ' + max).toggleClass('sp-contador--limite', n >= max);
+    };
+    $campo.attr('maxlength', max).on('input', pintar);
+    pintar();
+  };
+
+  /**
+   * Tiempo restante para la fecha inicial de la solicitud (cuando el proveedor necesita que empiece la tarea).
+   * Solo aplica mientras no se ha iniciado la gestion (pendiente / devuelta).
+   */
+  SP.restante = function (s) {
+    if (s.DIAS_RESTANTES === null || s.DIAS_RESTANTES === undefined || s.DIAS_RESTANTES === '') {
+      return '<span class="sp-muted">—</span>';
+    }
+    const fecha = '<small>' + SP.fmt.fecha(s.FECHA_INICIO, false) + '</small>';
+    if (s.ESTADO === 'FINALIZADO' || s.ESTADO === 'EN_CURSO') {
+      return '<span class="sp-resta"><span class="sp-muted">' + (s.ESTADO === 'EN_CURSO' ? 'En gestion' : 'Finalizada') + '</span>' + fecha + '</span>';
+    }
+    const d = +s.DIAS_RESTANTES;
+    let clase, txt;
+    if (d < 0) { clase = 'vencida'; txt = 'Vencida hace ' + Math.abs(d) + (Math.abs(d) === 1 ? ' dia' : ' dias'); }
+    else if (d === 0) { clase = 'pronto'; txt = 'Inicia hoy'; }
+    else if (d <= 2) { clase = 'pronto'; txt = 'Faltan ' + d + (d === 1 ? ' dia' : ' dias'); }
+    else { clase = 'ok'; txt = 'Faltan ' + d + ' dias'; }
+    return '<span class="sp-resta sp-resta--' + clase + '" title="Fecha inicial solicitada"><b>' + txt + '</b>' + fecha + '</span>';
+  };
 
   SP.badge = function (estado) {
     return '<span class="sp-badge sp-badge--' + SP.esc(estado) + '">' + SP.esc(SP.ESTADOS[estado] || estado) + '</span>';
@@ -199,7 +237,11 @@
     let txt;
     switch (s.NOVEDAD_EVENTO) {
       case 'ASIGNADA': txt = 'Asignada a ' + (s.NOVEDAD_ASIGNADO || 'mercadeo'); break;
-      case 'ESTADO': txt = s.NOVEDAD_ESTADO === 'FINALIZADO' ? 'Finalizada por mercadeo' : 'Mercadeo inicio la gestion'; break;
+      case 'ESTADO':
+        txt = s.NOVEDAD_ESTADO === 'FINALIZADO' ? 'Finalizada por mercadeo'
+          : (s.NOVEDAD_ESTADO === 'DEVUELTO' ? 'Mercadeo devolvio la solicitud' : 'Mercadeo inicio la gestion');
+        break;
+      case 'REENVIADA': txt = 'El proveedor reenvio la solicitud'; break;
       case 'COMENTARIO': txt = paraProveedor ? 'Nuevo mensaje de mercadeo' : 'Nuevo mensaje del proveedor'; break;
       case 'CREADA': txt = 'Solicitud nueva'; break;
       default: txt = paraProveedor ? 'Respuesta de mercadeo' : 'Novedad del proveedor';
@@ -349,16 +391,19 @@
       const $m = $(
         '<div class="sp-modal" role="alertdialog" aria-modal="true"><div class="sp-modal__box">' +
           '<div class="sp-modal__body"><h3 class="sp-modal__title"></h3><p class="sp-modal__text"></p>' +
-          (conTexto ? '<div class="sp-field"><label class="' + (opciones.campo.requerido ? 'sp-req' : '') + '"></label><textarea class="sp-textarea" rows="4"></textarea></div>' : '') +
+          (conTexto ? '<div class="sp-field"><label class="' + (opciones.campo.requerido ? 'sp-req' : '') + '"></label><textarea class="sp-textarea" rows="4"></textarea>' +
+            (opciones.campo.maximo ? '<div class="sp-between"><span></span><span class="sp-contador" data-contador></span></div>' : '') + '</div>' : '') +
           '</div><div class="sp-modal__foot"><button type="button" class="sp-btn sp-btn--ghost" data-no>Cancelar</button>' +
           '<button type="button" class="sp-btn sp-btn--primary" data-si></button></div></div></div>'
       );
       $m.find('.sp-modal__title').text(opciones.titulo || 'Confirmar');
       $m.find('.sp-modal__text').text(opciones.mensaje || '');
       $m.find('[data-si]').text(opciones.ok || 'Confirmar');
+      if (opciones.peligro) { $m.find('.sp-modal__box').addClass('sp-modal__box--dev'); $m.find('[data-si]').removeClass('sp-btn--primary').addClass('sp-btn--dev'); }
       if (conTexto) {
         $m.find('label').text(opciones.campo.etiqueta);
         $m.find('textarea').attr('placeholder', opciones.campo.placeholder || '');
+        if (opciones.campo.maximo) { SP.contador($m.find('textarea'), $m.find('[data-contador]'), opciones.campo.maximo); }
       }
       SP.raiz().append($m);
       const $txt = $m.find('textarea');
@@ -411,7 +456,7 @@
       }
       if (!o.multiple) { self.archivos = []; }
       if (self.archivos.length >= o.maxArchivos) {
-        SP.toast('Maximo ' + o.maxArchivos + ' archivos', 'error');
+        SP.toast('Solo puede adjuntar hasta ' + o.maxArchivos + ' archivos', 'error');
         return false;
       }
       const item = { id: ++secuencia, file: file, nombre: file.name, extension: ext, tamano_kb: Math.ceil(file.size / 1024) };
@@ -453,7 +498,8 @@
           const sello = d.getFullYear() + String(d.getMonth() + 1).padStart(2, '0') + String(d.getDate()).padStart(2, '0') + '_' +
             String(d.getHours()).padStart(2, '0') + String(d.getMinutes()).padStart(2, '0') + String(d.getSeconds()).padStart(2, '0');
           const ext = (f.type.split('/')[1] || 'png').replace('jpeg', 'jpg');
-          archivos.push(new File([f], 'pantallazo_' + sello + (archivos.length ? '_' + archivos.length : '') + '.' + ext, { type: f.type }));
+          // Secuencia propia: dos pantallazos pegados en el mismo segundo no repiten nombre
+          archivos.push(new File([f], 'pantallazo_' + sello + '_' + (++secuencia) + '.' + ext, { type: f.type }));
         } else {
           archivos.push(f);
         }
@@ -472,9 +518,16 @@
     if ($input) {
       $input.on('change', function () { self.agregar(this.files); this.value = ''; });
     }
-    ($pegar || $zona).on('paste', function (e) {
+    this.eventoPegar = 'paste.spcarg' + (++secuencia);
+    ($pegar || $zona).on(this.eventoPegar, function (e) {
       if (self.desdePortapapeles(e)) { e.preventDefault(); SP.toast('Imagen pegada como adjunto', 'ok', 2000); }
     });
+    this.$pegar = $pegar || $zona;
+  };
+
+  /** Quita el escucha de Ctrl+V (cuando el pegado se conecto a todo el documento). */
+  Cargador.prototype.desconectar = function () {
+    if (this.$pegar && this.eventoPegar) { this.$pegar.off(this.eventoPegar); }
   };
 
   /**

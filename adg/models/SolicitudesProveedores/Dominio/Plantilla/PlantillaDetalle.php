@@ -26,7 +26,7 @@ interface PlantillaDetalle
      * Normaliza y valida las filas recibidas del Excel.
      * @return array array('filas' => array, 'errores' => array, 'advertencias' => array)
      */
-    public function analizar(array $filas, CatalogoRepositorio $catalogo, $codigoSapLaboratorio, $maxFilas);
+    public function analizar(array $filas, CatalogoRepositorio $catalogo, $codigoSapLaboratorio, $maxFilas, $organizacion = '');
 
     public function guardar(DetalleRepositorio $repo, $solicitudId, array $filas);
 

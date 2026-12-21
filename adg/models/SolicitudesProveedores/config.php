@@ -21,8 +21,16 @@ return array(
     // Si su freetds.conf tiene "client charset = UTF-8", cambie a 'UTF-8'.
     'db_charset' => 'ISO-8859-1',
 
-    // Visibilidad para mercadeo (gerente / auxiliar)
-    'gestor_filtra_por_organizacion' => true,  // solo ve solicitudes de su ORGANIZACION_VENTA
+    // Independencia entre organizaciones (1000 y 2000): cada una ve solo lo que le llega.
+    // Aplica a gestores y proveedores: solo ven solicitudes de SU organizacion. Sin organizacion no ven nada.
+    'gestor_filtra_por_organizacion' => true,
+    // El administrador (rol 1) ve las dos organizaciones. Ponga false para limitarlo a la suya.
+    'administrador_ve_todas_las_organizaciones' => true,
+    // Organizaciones del modulo (para los filtros del administrador)
+    'organizaciones' => array('1000' => 'Org. 1000', '2000' => 'Org. 2000'),
+
+    // Limite de caracteres: solicitud / mensajes del proveedor, y respuestas de mercadeo
+    'limites' => array('solicitud' => 1500, 'mercadeo' => 500),
     'gestor_filtra_por_proceso_rol'  => false, // solo ve tipos cuyo PROCESO_ID = T_ROLES.PROCESO_ID
 
     // El proveedor solo ve tipos de procesos de su organizacion (o sin organizacion)
@@ -44,7 +52,8 @@ return array(
         // quite "/web" -> 'https://app.pwmultiroma.com/soportes-solicitudes-mercadeo'.
         'url_archivos'    => 'https://app.pwmultiroma.com/web/soportes-solicitudes-mercadeo',
         'max_mb'          => 10,
-        'max_por_envio'   => 10,
+        'max_por_envio'   => 10,   // comentarios / mensajes
+        'max_por_solicitud' => 4,  // archivos adjuntos (o imagenes pegadas) al crear una solicitud
         'ext_gestion'     => array('pdf', 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'txt', 'csv', 'png', 'jpg', 'jpeg', 'gif', 'webp', 'zip', 'msg'),
         'ext_plantilla'   => array('xlsx', 'xls'),
     ),

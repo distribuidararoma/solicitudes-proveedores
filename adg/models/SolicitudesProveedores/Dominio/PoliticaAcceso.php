@@ -30,7 +30,25 @@ class PoliticaAcceso
 
     public function puedeCrearSolicitud(Actor $actor)
     {
-        return $actor->esProveedor() && $actor->codigoSap() > 0;
+        // Sin organizacion no se sabria a que equipo de mercadeo le llega
+        return $actor->esProveedor() && $actor->codigoSap() > 0 && $actor->organizacion() !== '';
+    }
+
+    /**
+     * Independencia entre organizaciones: cada una solo ve lo que le llega.
+     * Sin organizacion asignada no se ve nada (salvo el administrador, segun config).
+     */
+    private function mismaOrganizacion(Actor $actor, Solicitud $s)
+    {
+        return $actor->organizacion() !== '' && $s->organizacion() === $actor->organizacion();
+    }
+
+    private function filtraPorOrganizacion(Actor $actor)
+    {
+        if ($actor->esAdministrador()) {
+            return !$this->config['administrador_ve_todas_las_organizaciones'] && $actor->organizacion() !== '';
+        }
+        return (bool) $this->config['gestor_filtra_por_organizacion'];
     }
 
     public function puedeVerDashboard(Actor $actor)
@@ -41,17 +59,17 @@ class PoliticaAcceso
     public function puedeVer(Actor $actor, Solicitud $s)
     {
         if ($actor->esAdministrador()) {
-            return true;
+            return !$this->filtraPorOrganizacion($actor) || $this->mismaOrganizacion($actor, $s);
         }
         if ($actor->esProveedor()) {
-            if ($s->codigoSapProveedor() !== $actor->codigoSap()) {
+            // Un mismo laboratorio (CODIGO_SAP) puede existir en las dos organizaciones: no se mezclan
+            if ($s->codigoSapProveedor() !== $actor->codigoSap() || !$this->mismaOrganizacion($actor, $s)) {
                 return false;
             }
             return $this->config['proveedor_ve_todo_el_laboratorio'] || $s->usuarioId() === $actor->id();
         }
         if ($actor->esGestor()) {
-            if ($this->config['gestor_filtra_por_organizacion'] && $actor->organizacion() !== ''
-                && $s->organizacion() !== $actor->organizacion()) {
+            if ($this->filtraPorOrganizacion($actor) && !$this->mismaOrganizacion($actor, $s)) {
                 return false;
             }
             if ($this->config['gestor_filtra_por_proceso_rol'] && $actor->procesoRolId() > 0
@@ -83,7 +101,8 @@ class PoliticaAcceso
 
     public function puedeCambiarEstado(Actor $actor, Solicitud $s)
     {
-        if ($s->estaFinalizada() || !$this->puedeVer($actor, $s) || !$actor->esGestor()) {
+        // Devuelta: la pelota esta del lado del proveedor, mercadeo espera que reenvie
+        if ($s->estaFinalizada() || $s->estaDevuelta() || !$this->puedeVer($actor, $s) || !$actor->esGestor()) {
             return false;
         }
         if ($actor->esSupervisor()) {
@@ -104,6 +123,12 @@ class PoliticaAcceso
         return $actor->esGestor();
     }
 
+    /** El proveedor responde a una devolucion y la reenvia a mercadeo. */
+    public function puedeReenviar(Actor $actor, Solicitud $s)
+    {
+        return $actor->esProveedor() && $s->estaDevuelta() && $this->puedeVer($actor, $s);
+    }
+
     public function puedeVerComentariosInternos(Actor $actor)
     {
         return $actor->esGestor();
@@ -118,6 +143,7 @@ class PoliticaAcceso
             'tomar'            => $this->puedeAsignar($actor, $s, $actor->id()) && $s->asignadoA() !== $actor->id(),
             'cambiar_estado'   => $cambiaEstado,
             'estados_destino'  => $cambiaEstado ? EstadoSolicitud::siguientes($s->estado()) : array(),
+            'reenviar'         => $this->puedeReenviar($actor, $s),
             'comentar'         => $this->puedeComentar($actor, $s),
             'comentar_interno' => $actor->esGestor(),
         );

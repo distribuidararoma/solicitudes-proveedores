@@ -11,17 +11,21 @@ class EstadoSolicitud
 {
     const PENDIENTE  = 'PENDIENTE';
     const EN_CURSO   = 'EN_CURSO';
+    const DEVUELTO   = 'DEVUELTO';
     const FINALIZADO = 'FINALIZADO';
 
     private static $etiquetas = array(
         'PENDIENTE'  => 'Pendiente',
         'EN_CURSO'   => 'En curso',
+        'DEVUELTO'   => 'Devuelto',
         'FINALIZADO' => 'Finalizado',
     );
 
     private static $transiciones = array(
-        'PENDIENTE'  => array('EN_CURSO'),
-        'EN_CURSO'   => array('FINALIZADO'),
+        'PENDIENTE'  => array('EN_CURSO', 'DEVUELTO'),
+        'EN_CURSO'   => array('FINALIZADO', 'DEVUELTO'),
+        // Solo el proveedor la saca de DEVUELTO (reenviar): vuelve a PENDIENTE con el mismo responsable
+        'DEVUELTO'   => array('PENDIENTE'),
         'FINALIZADO' => array(),
     );
 
@@ -32,7 +36,7 @@ class EstadoSolicitud
 
     public static function abiertos()
     {
-        return array(self::PENDIENTE, self::EN_CURSO);
+        return array(self::PENDIENTE, self::EN_CURSO, self::DEVUELTO);
     }
 
     public static function existe($estado)

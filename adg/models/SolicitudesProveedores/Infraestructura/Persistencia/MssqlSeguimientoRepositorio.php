@@ -14,19 +14,19 @@ class MssqlSeguimientoRepositorio implements SeguimientoRepositorio
         $this->rolProveedor = (int) $rolProveedor;
     }
 
-    public function agregarComentario($solicitudId, $usuarioId, $texto, $interno)
+    public function agregarComentario($solicitudId, $usuarioId, $texto, $interno, $tipo = 'CHAT')
     {
         return $this->db->insertar(
-            'INSERT INTO T_MER_SOLICITUDES_PROV_COMENTARIOS (SOLICITUD_ID, USUARIO_ID, COMENTARIO, INTERNO)
-             VALUES (:sol, :usuario, :texto, :interno)',
-            array('sol' => (int) $solicitudId, 'usuario' => (int) $usuarioId, 'texto' => $texto === '' ? null : $texto, 'interno' => (bool) $interno)
+            'INSERT INTO T_MER_SOLICITUDES_PROV_COMENTARIOS (SOLICITUD_ID, USUARIO_ID, COMENTARIO, INTERNO, TIPO)
+             VALUES (:sol, :usuario, :texto, :interno, :tipo)',
+            array('sol' => (int) $solicitudId, 'usuario' => (int) $usuarioId, 'texto' => $texto === '' ? null : $texto, 'interno' => (bool) $interno, 'tipo' => $tipo)
         );
     }
 
     public function listarComentarios($solicitudId, $incluirInternos)
     {
         return $this->db->consultar(
-            "SELECT C.ID, CAST(C.COMENTARIO AS TEXT) AS COMENTARIO, C.INTERNO, C.USUARIO_ID,
+            "SELECT C.ID, CAST(C.COMENTARIO AS TEXT) AS COMENTARIO, C.INTERNO, C.TIPO, C.USUARIO_ID,
                     U.NOMBRES + ' ' + U.APELLIDOS AS USUARIO,
                     CASE WHEN U.ROLES_ID = :rol_prov THEN 1 ELSE 0 END AS ES_PROVEEDOR,
                     " . SqlComun::fecha('C.FECHA_CREACION') . " AS FECHA
@@ -55,6 +55,25 @@ class MssqlSeguimientoRepositorio implements SeguimientoRepositorio
                 'plantilla' => (bool) $esPlantilla,
                 'usuario'   => (int) $usuarioId,
             )
+        );
+    }
+
+    public function retirarAdjuntos($solicitudId, array $ids)
+    {
+        foreach ($ids as $id) {
+            $this->db->ejecutar(
+                'DELETE FROM T_MER_SOLICITUDES_PROV_ADJUNTOS
+                  WHERE ID = :id AND SOLICITUD_ID = :sol AND COMENTARIO_ID IS NULL AND ES_PLANTILLA = 0',
+                array('id' => (int) $id, 'sol' => (int) $solicitudId)
+            );
+        }
+    }
+
+    public function retirarPlantilla($solicitudId)
+    {
+        $this->db->ejecutar(
+            'DELETE FROM T_MER_SOLICITUDES_PROV_ADJUNTOS WHERE SOLICITUD_ID = :sol AND COMENTARIO_ID IS NULL AND ES_PLANTILLA = 1',
+            array('sol' => (int) $solicitudId)
         );
     }
 

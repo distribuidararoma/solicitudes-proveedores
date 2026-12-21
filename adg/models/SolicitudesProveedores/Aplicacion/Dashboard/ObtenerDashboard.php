@@ -32,6 +32,9 @@ class ObtenerDashboard
             'tipo_id'    => Entrada::entero($entrada, 'tipo_id'),
             'asignado_a' => Entrada::entero($entrada, 'asignado_a'),
         );
+        // Solo el administrador puede escoger organizacion; los demas quedan limitados por el alcance
+        $org = Entrada::texto($entrada, 'organizacion');
+        $filtros['organizacion'] = $actor->esAdministrador() && isset($this->config['organizaciones'][$org]) ? $org : '';
         if ($filtros['desde'] > $filtros['hasta']) {
             throw new ValidacionException('La fecha inicial no puede ser mayor que la final', array('desde' => 'Rango invalido'));
         }

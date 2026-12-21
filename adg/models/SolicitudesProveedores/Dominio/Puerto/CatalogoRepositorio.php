@@ -11,6 +11,13 @@ interface CatalogoRepositorio
      */
     public function buscarMateriales(array $codigos, $codigoSapLaboratorio = null);
 
+    /**
+     * Oficinas de ventas (T_OFICINAS_VENTAS) de una organizacion.
+     * @param array $codigos codigos de oficina a buscar
+     * @return array codigo => descripcion (solo las que existen)
+     */
+    public function buscarOficinas($organizacion, array $codigos);
+
     public function listarProcesos();
 
     public function obtenerProceso($id);
@@ -29,9 +36,9 @@ interface CatalogoRepositorio
     /** PROCESO_ID asociado a un rol en T_ROLES (0 si no tiene). */
     public function procesoDeRol($rolId);
 
-    /** Eventos comerciales activos (T_EVENTOS_CONVOCATORIA.ESTADO = 'A') de la organizacion. */
+    /** Eventos comerciales activos (ESTADO = 'A') y vigentes hoy (ni pasados ni futuros) de la organizacion. */
     public function listarEventosActivos($organizacion);
 
-    /** @return array|null evento activo de la organizacion (ID, NOMBRE) */
+    /** @return array|null evento activo y vigente hoy de la organizacion (ID, NOMBRE) */
     public function obtenerEventoActivo($id, $organizacion);
 }

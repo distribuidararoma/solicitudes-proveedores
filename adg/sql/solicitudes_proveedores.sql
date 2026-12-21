@@ -53,12 +53,19 @@ CREATE TABLE [dbo].[T_MER_SOLICITUDES_PROVEEDORES] (
   [FECHA_FINALIZACION]   datetime NULL,
   [FECHA_MODIFICACION]   datetime NULL,
   [EVENTO_ID]            int NULL,
+  [FECHA_INICIO]           datetime NULL,            /* vigencia: fecha desde la que se necesita */
+  [FECHA_FIN]              datetime NULL,            /* vigencia: fecha hasta la que aplica */
+  [FECHA_INICIO_EJECUCION] datetime NULL,            /* primera asignacion: aqui empieza a contar el tiempo */
+  [FECHA_DEVOLUCION]       datetime NULL,            /* mientras esta DEVUELTO: desde cuando esta en pausa */
+  [MINUTOS_PAUSA]          int DEFAULT 0 NOT NULL,   /* minutos acumulados en estado DEVUELTO */
+  [RESPUESTA]              varchar(500) COLLATE Modern_Spanish_CI_AS NULL,  /* respuesta de cierre de mercadeo */
+  [FECHA_RESPUESTA]        datetime NULL,
   CONSTRAINT [T_MER_SOLICITUDES_PROVEEDORES_pk] PRIMARY KEY CLUSTERED ([ID]),
   CONSTRAINT [T_MER_SOLICITUDES_PROVEEDORES_fk_tipo] FOREIGN KEY ([TIPO_ID]) REFERENCES [dbo].[T_MER_TIPOS_SOLICITUD_PROV] ([ID]),
   CONSTRAINT [T_MER_SOLICITUDES_PROVEEDORES_fk_usuario] FOREIGN KEY ([USUARIO_ID]) REFERENCES [dbo].[T_USUARIOS] ([ID]),
   CONSTRAINT [T_MER_SOLICITUDES_PROVEEDORES_fk_asignado] FOREIGN KEY ([ASIGNADO_A]) REFERENCES [dbo].[T_USUARIOS] ([ID]),
   CONSTRAINT [T_MER_SOLICITUDES_PROVEEDORES_fk_evento] FOREIGN KEY ([EVENTO_ID]) REFERENCES [dbo].[T_EVENTOS_CONVOCATORIA] ([ID]),
-  CONSTRAINT [T_MER_SOLICITUDES_PROVEEDORES_ck_estado] CHECK ([ESTADO] IN ('PENDIENTE', 'EN_CURSO', 'FINALIZADO'))
+  CONSTRAINT [T_MER_SOLICITUDES_PROVEEDORES_ck_estado] CHECK ([ESTADO] IN ('PENDIENTE', 'EN_CURSO', 'DEVUELTO', 'FINALIZADO'))
 )
 ON [PRIMARY]
 GO
@@ -77,6 +84,7 @@ CREATE TABLE [dbo].[T_MER_SOLICITUDES_PROV_DESCUENTOS] (
   [ID]              int IDENTITY(1, 1) NOT NULL,
   [SOLICITUD_ID]    int NOT NULL,
   [FILA]            int NOT NULL,
+  [OFICINA_VENTAS]  char(4) COLLATE Modern_Spanish_CI_AS NULL,
   [CODIGO_MATERIAL] varchar(18) COLLATE Modern_Spanish_CI_AS NOT NULL,
   [DESCUENTO]       numeric(5, 2) NOT NULL,
   CONSTRAINT [T_MER_SOL_PROV_DESCUENTOS_pk] PRIMARY KEY CLUSTERED ([ID]),
@@ -96,6 +104,7 @@ CREATE TABLE [dbo].[T_MER_SOLICITUDES_PROV_BONIFICADOS] (
   [ID]                         int IDENTITY(1, 1) NOT NULL,
   [SOLICITUD_ID]               int NOT NULL,
   [FILA]                       int NOT NULL,
+  [OFICINA_VENTAS]             char(4) COLLATE Modern_Spanish_CI_AS NULL,
   [CODIGO_MATERIAL_REGULAR]    varchar(18) COLLATE Modern_Spanish_CI_AS NOT NULL,
   [CANTIDAD_REGULAR]           int NOT NULL,
   [CODIGO_MATERIAL_BONIFICADO] varchar(18) COLLATE Modern_Spanish_CI_AS NOT NULL,
@@ -120,8 +129,10 @@ CREATE TABLE [dbo].[T_MER_SOLICITUDES_PROV_COMENTARIOS] (
   [USUARIO_ID]     int NOT NULL,
   [COMENTARIO]     varchar(max) COLLATE Modern_Spanish_CI_AS NULL,
   [INTERNO]        bit DEFAULT 0 NOT NULL,
+  [TIPO]           varchar(12) COLLATE Modern_Spanish_CI_AS DEFAULT 'CHAT' NOT NULL,  /* CHAT | DEVOLUCION | RESPUESTA */
   [FECHA_CREACION] datetime DEFAULT getdate() NOT NULL,
   CONSTRAINT [T_MER_SOL_PROV_COMENT_pk] PRIMARY KEY CLUSTERED ([ID]),
+  CONSTRAINT [T_MER_SOL_PROV_COMENT_ck_tipo] CHECK ([TIPO] IN ('CHAT', 'DEVOLUCION', 'RESPUESTA')),
   CONSTRAINT [T_MER_SOL_PROV_COMENT_fk_sol] FOREIGN KEY ([SOLICITUD_ID]) REFERENCES [dbo].[T_MER_SOLICITUDES_PROVEEDORES] ([ID])
 )
 ON [PRIMARY]
@@ -156,7 +167,7 @@ GO
 
 /* ---------------------------------------------------------------------
    7. HISTORIAL / TRAZABILIDAD (cada evento queda registrado)
-   EVENTO: CREADA, ASIGNADA, ESTADO, COMENTARIO
+   EVENTO: CREADA, ASIGNADA, ESTADO, REENVIADA, COMENTARIO
    --------------------------------------------------------------------- */
 CREATE TABLE [dbo].[T_MER_SOLICITUDES_PROV_HISTORIAL] (
   [ID]                int IDENTITY(1, 1) NOT NULL,

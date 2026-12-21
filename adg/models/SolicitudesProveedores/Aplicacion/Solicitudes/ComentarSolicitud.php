@@ -51,7 +51,9 @@ class ComentarSolicitud
         $adjuntos = $this->reglasAdjunto->normalizar(Entrada::lista($entrada, 'adjuntos'), $this->config['adjuntos']['ext_gestion']);
 
         $v = new Validador();
-        $v->campo('comentario', 'Comentario', array(new Reglas\LongitudMaxima(8000)))->validar(array('comentario' => $texto));
+        // Proveedor: hasta 1500 caracteres (como la solicitud). Mercadeo: hasta 500
+        $limite = $actor->esProveedor() ? $this->config['limites']['solicitud'] : $this->config['limites']['mercadeo'];
+        $v->campo('comentario', 'Comentario', array(new Reglas\LongitudMaxima($limite)))->validar(array('comentario' => $texto));
         if ($texto === '' && empty($adjuntos)) {
             throw new ValidacionException('Escriba un comentario o adjunte un archivo', array('comentario' => 'Obligatorio'));
         }

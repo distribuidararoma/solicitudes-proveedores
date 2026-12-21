@@ -8,7 +8,9 @@ use SolicitudesProveedores\Aplicacion\Solicitudes\AsignarSolicitud;
 use SolicitudesProveedores\Aplicacion\Solicitudes\CambiarEstadoSolicitud;
 use SolicitudesProveedores\Aplicacion\Solicitudes\ComentarSolicitud;
 use SolicitudesProveedores\Aplicacion\Solicitudes\CrearSolicitud;
+use SolicitudesProveedores\Aplicacion\Dashboard\ObtenerReporte;
 use SolicitudesProveedores\Aplicacion\Solicitudes\ListarSolicitudes;
+use SolicitudesProveedores\Aplicacion\Solicitudes\ReenviarSolicitud;
 use SolicitudesProveedores\Aplicacion\Solicitudes\VerSolicitud;
 use SolicitudesProveedores\Aplicacion\Tipos\CambiarEstadoTipo;
 use SolicitudesProveedores\Aplicacion\Tipos\GuardarTipo;
@@ -137,10 +139,17 @@ class Contenedor
                 $c->obtener('politica'), $c->obtener('transaccion'), $c->obtener('notificador'), $cfg
             );
         });
-        $this->registrar('solicitudes.estado', function ($c) {
+        $this->registrar('solicitudes.estado', function ($c) use ($cfg) {
             return new CambiarEstadoSolicitud(
                 $c->obtener('repo.solicitudes'), $c->obtener('repo.seguimiento'), $c->obtener('politica'),
-                $c->obtener('transaccion'), $c->obtener('notificador')
+                $c->obtener('transaccion'), $c->obtener('notificador'), $cfg['limites']['mercadeo']
+            );
+        });
+        $this->registrar('solicitudes.reenviar', function ($c) use ($cfg) {
+            return new ReenviarSolicitud(
+                $c->obtener('repo.solicitudes'), $c->obtener('repo.seguimiento'), $c->obtener('repo.tipos'),
+                $c->obtener('repo.detalle'), $c->obtener('plantillas'), $c->obtener('solicitudes.analizar'),
+                $c->obtener('reglas_adjunto'), $c->obtener('politica'), $c->obtener('transaccion'), $c->obtener('notificador'), $cfg
             );
         });
         $this->registrar('solicitudes.comentar', function ($c) use ($cfg) {
@@ -151,6 +160,9 @@ class Contenedor
         });
         $this->registrar('dashboard', function ($c) use ($cfg) {
             return new ObtenerDashboard($c->obtener('repo.dashboard'), $c->obtener('politica'), $cfg);
+        });
+        $this->registrar('reporte', function ($c) use ($cfg) {
+            return new ObtenerReporte($c->obtener('repo.dashboard'), $c->obtener('politica'), $cfg);
         });
         $this->registrar('catalogos', function ($c) use ($cfg) {
             return new ObtenerCatalogos($c->obtener('repo.catalogo'), $c->obtener('tipos.listar'), $c->obtener('plantillas'), $cfg);

@@ -20,10 +20,12 @@ class CambiarEstadoSolicitud
     private $politica;
     private $transaccion;
     private $notificador;
+    private $limite;
 
     public function __construct(SolicitudRepositorio $solicitudes, SeguimientoRepositorio $seguimiento,
-                                PoliticaAcceso $politica, Transaccion $transaccion, Notificador $notificador)
+                                PoliticaAcceso $politica, Transaccion $transaccion, Notificador $notificador, $limiteMercadeo = 500)
     {
+        $this->limite      = (int) $limiteMercadeo;
         $this->solicitudes = $solicitudes;
         $this->seguimiento = $seguimiento;
         $this->politica    = $politica;
@@ -39,11 +41,16 @@ class CambiarEstadoSolicitud
     {
         $v = new Validador();
         $v->campo('estado', 'Estado', array(new Reglas\Requerido(), new Reglas\EnLista(EstadoSolicitud::todos())))
-          ->campo('comentario', 'Comentario', array(new Reglas\LongitudMaxima(8000)));
+          ->campo('comentario', 'Comentario', array(new Reglas\LongitudMaxima($this->limite)));
 
         if ($estadoDestino === EstadoSolicitud::FINALIZADO) {
-            $v->campo('comentario', 'El comentario de cierre', array(
-                new Reglas\Requerido(), new Reglas\LongitudMinima(5), new Reglas\LongitudMaxima(8000),
+            $v->campo('comentario', 'La respuesta de cierre', array(
+                new Reglas\Requerido(), new Reglas\LongitudMinima(5), new Reglas\LongitudMaxima($this->limite),
+            ));
+        } elseif ($estadoDestino === EstadoSolicitud::DEVUELTO) {
+            // El proveedor necesita saber que debe corregir
+            $v->campo('comentario', 'El motivo de la devolucion', array(
+                new Reglas\Requerido(), new Reglas\LongitudMinima(5), new Reglas\LongitudMaxima($this->limite),
             ));
         }
         return $v;
@@ -57,7 +64,7 @@ class CambiarEstadoSolicitud
         }
         $this->politica->asegurar(
             $this->politica->puedeCambiarEstado($actor, $s),
-            'Solo quien tiene asignada la solicitud (o el gerente) puede cambiar su estado'
+            'No puede cambiar el estado: la solicitud esta finalizada, devuelta al proveedor o asignada a otra persona'
         );
 
         $datos = array(
@@ -88,7 +95,13 @@ class CambiarEstadoSolicitud
             $repo->actualizarEstado($s);
             $comentarioId = null;
             if ($datos['comentario'] !== '') {
-                $comentarioId = $seguimiento->agregarComentario($s->id(), $actor->id(), $datos['comentario'], false);
+                // DEVOLUCION se muestra en rojo al proveedor; RESPUESTA es el cierre de mercadeo
+                $tipo = $s->estado() === EstadoSolicitud::DEVUELTO ? 'DEVOLUCION'
+                      : ($s->estado() === EstadoSolicitud::FINALIZADO ? 'RESPUESTA' : 'CHAT');
+                $comentarioId = $seguimiento->agregarComentario($s->id(), $actor->id(), $datos['comentario'], false, $tipo);
+            }
+            if ($s->estado() === EstadoSolicitud::FINALIZADO) {
+                $repo->guardarRespuesta($s->id(), $datos['comentario']);
             }
             $seguimiento->registrarEvento($s->id(), $actor->id(), 'ESTADO', array(
                 'estado_anterior' => $estadoAnterior,

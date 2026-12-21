@@ -14,4 +14,7 @@ interface DetalleRepositorio
     public function guardarBonificados($solicitudId, array $filas);
 
     public function obtenerBonificados($solicitudId);
+
+    /** Borra el detalle (descuentos y bonificados) de la solicitud, para cargarlo de nuevo. */
+    public function eliminar($solicitudId);
 }

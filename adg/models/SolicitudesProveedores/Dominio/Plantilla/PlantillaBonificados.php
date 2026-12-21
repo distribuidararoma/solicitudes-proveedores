@@ -4,7 +4,7 @@ namespace SolicitudesProveedores\Dominio\Plantilla;
 use SolicitudesProveedores\Dominio\Puerto\CatalogoRepositorio;
 use SolicitudesProveedores\Dominio\Puerto\DetalleRepositorio;
 
-/** Excel: COD_MATERIAL_REGULAR | CANTIDAD_REGULAR | COD_MATERIAL_BONIFICADO | CANTIDAD_BONIFICADA */
+/** Excel: OFICINA_VENTAS | COD_MATERIAL_REGULAR | CANTIDAD_REGULAR | COD_MATERIAL_BONIFICADO | CANTIDAD_BONIFICADA */
 class PlantillaBonificados extends PlantillaExcelBase
 {
     public function codigo() { return 'BONIFICADOS'; }
@@ -13,6 +13,7 @@ class PlantillaBonificados extends PlantillaExcelBase
     public function columnas()
     {
         return array(
+            array('clave' => 'oficina_ventas',      'titulo' => 'OFICINA_VENTAS',             'tipo' => 'texto',  'ejemplo' => '1001'),
             array('clave' => 'codigo_regular',      'titulo' => 'CODIGO_MATERIAL_REGULAR',    'tipo' => 'texto',  'ejemplo' => '100245'),
             array('clave' => 'cantidad_regular',    'titulo' => 'CANTIDAD_REGULAR',           'tipo' => 'entero', 'ejemplo' => '12'),
             array('clave' => 'codigo_bonificado',   'titulo' => 'CODIGO_MATERIAL_BONIFICADO', 'tipo' => 'texto',  'ejemplo' => '100245'),
@@ -20,16 +21,17 @@ class PlantillaBonificados extends PlantillaExcelBase
         );
     }
 
-    public function analizar(array $filas, CatalogoRepositorio $catalogo, $codigoSapLaboratorio, $maxFilas)
+    public function analizar(array $filas, CatalogoRepositorio $catalogo, $codigoSapLaboratorio, $maxFilas, $organizacion = '')
     {
         $errores = array();
         $avisos  = array();
-        $claves  = array('codigo_regular', 'cantidad_regular', 'codigo_bonificado', 'cantidad_bonificada');
+        $claves  = array('oficina_ventas', 'codigo_regular', 'cantidad_regular', 'codigo_bonificado', 'cantidad_bonificada');
         $limpias = array();
         foreach ($filas as $i => $f) {
             if (!$this->filaVacia($f, $claves)) {
                 $limpias[] = array(
                     'fila'                => $this->filaNumero($f, $i),
+                    'oficina_ventas'      => $this->normalizarOficina(isset($f['oficina_ventas']) ? $f['oficina_ventas'] : ''),
                     'codigo_regular'      => $this->normalizarCodigo(isset($f['codigo_regular']) ? $f['codigo_regular'] : ''),
                     'cantidad_regular'    => isset($f['cantidad_regular']) ? $f['cantidad_regular'] : null,
                     'codigo_bonificado'   => $this->normalizarCodigo(isset($f['codigo_bonificado']) ? $f['codigo_bonificado'] : ''),
@@ -47,6 +49,7 @@ class PlantillaBonificados extends PlantillaExcelBase
             $codigos[] = $f['codigo_bonificado'];
         }
         $mapa   = $this->materiales($codigos, $catalogo, $codigoSapLaboratorio);
+        $ofis   = $this->oficinas(array_map(function ($f) { return $f['oficina_ventas']; }, $limpias), $catalogo, $organizacion);
         $vistos = array();
         $salida = array();
 
@@ -54,6 +57,7 @@ class PlantillaBonificados extends PlantillaExcelBase
             $n   = $f['fila'];
             $reg = $this->validarMaterial($f['codigo_regular'], $mapa, $n, 'codigo_regular', 'CODIGO_MATERIAL_REGULAR', $errores);
             $bon = $this->validarMaterial($f['codigo_bonificado'], $mapa, $n, 'codigo_bonificado', 'CODIGO_MATERIAL_BONIFICADO', $errores);
+            $ofi = $this->validarOficina($f['oficina_ventas'], $ofis, $n, $errores);
             $cr  = $this->numero($f['cantidad_regular']);
             $cb  = $this->numero($f['cantidad_bonificada']);
 
@@ -67,7 +71,7 @@ class PlantillaBonificados extends PlantillaExcelBase
             }
 
             if ($reg !== null && $bon !== null) {
-                $llave = $reg['CODIGO_MATERIAL'] . '|' . $bon['CODIGO_MATERIAL'];
+                $llave = $f['oficina_ventas'] . '|' . $reg['CODIGO_MATERIAL'] . '|' . $bon['CODIGO_MATERIAL'];
                 if (isset($vistos[$llave])) {
                     $this->error($errores, $n, 'codigo_regular', 'Combinacion repetida (ya esta en la fila ' . $vistos[$llave] . ')');
                 }
@@ -76,6 +80,8 @@ class PlantillaBonificados extends PlantillaExcelBase
 
             $salida[] = array(
                 'fila'                     => $n,
+                'oficina_ventas'           => $f['oficina_ventas'],
+                'oficina'                  => $ofi !== null ? $ofis[$ofi] : '',
                 'codigo_regular'           => $reg !== null ? $reg['CODIGO_MATERIAL'] : $f['codigo_regular'],
                 'descripcion_regular'      => $reg !== null ? $reg['DESCRIPCION'] : '',
                 'cantidad_regular'         => $cr === null ? null : (int) $cr,

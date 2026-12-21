@@ -13,6 +13,19 @@ class SqlComun
         OUTER APPLY (SELECT TOP 1 X.NOMBRES FROM T_TERCEROS X WHERE X.CODIGO_SAP = S.CODIGO_SAP_PROVEEDOR) TE";
 
     /**
+     * Minutos de ejecucion: desde la primera asignacion hasta finalizar (o hasta ahora),
+     * sin contar el tiempo que estuvo DEVUELTO esperando al proveedor. NULL si aun no se asigna.
+     */
+    const MIN_EJECUCION = "CASE WHEN S.FECHA_INICIO_EJECUCION IS NULL THEN NULL ELSE
+            DATEDIFF(MINUTE, S.FECHA_INICIO_EJECUCION, ISNULL(S.FECHA_FINALIZACION, GETDATE()))
+            - S.MINUTOS_PAUSA
+            - CASE WHEN S.FECHA_DEVOLUCION IS NULL THEN 0 ELSE DATEDIFF(MINUTE, S.FECHA_DEVOLUCION, GETDATE()) END
+        END";
+
+    /** Dias que faltan para la fecha en que el proveedor necesita que empiece (negativo = ya paso). */
+    const DIAS_RESTANTES = 'DATEDIFF(DAY, GETDATE(), S.FECHA_INICIO)';
+
+    /**
      * FROM de solicitudes. Si los filtros traen "nov_actor", agrega NV (novedades no leidas):
      *   NV.N         eventos de la contraparte posteriores a la ultima lectura del actor
      *   NV.ULTIMO_ID ultimo de esos eventos (T_MER_SOLICITUDES_PROV_HISTORIAL.ID)
@@ -70,7 +83,7 @@ class SqlComun
             $w[] = 'NV.N > 0'; // requiere FROM con desde() y nov_actor
         }
         if (!empty($filtros['abiertas'])) {
-            $w[] = "S.ESTADO IN ('PENDIENTE', 'EN_CURSO')";
+            $w[] = "S.ESTADO IN ('PENDIENTE', 'EN_CURSO', 'DEVUELTO')";
         }
         if (isset($filtros['asignacion']) && $filtros['asignacion'] === 'sin_asignar') {
             $w[] = 'S.ASIGNADO_A IS NULL';
@@ -81,6 +94,15 @@ class SqlComun
         if (!empty($filtros['proveedor']))  { $w[] = 'S.CODIGO_SAP_PROVEEDOR = :f_prov'; $params['f_prov'] = (int) $filtros['proveedor']; }
         if (!empty($filtros['tipo_id']))    { $w[] = 'S.TIPO_ID = :f_tipo';              $params['f_tipo'] = (int) $filtros['tipo_id']; }
         if (!empty($filtros['asignado_a'])) { $w[] = 'S.ASIGNADO_A = :f_asig';           $params['f_asig'] = (int) $filtros['asignado_a']; }
+        if (!empty($filtros['organizacion'])) { $w[] = 'S.ORGANIZACION_VENTA = :f_org'; $params['f_org'] = (string) $filtros['organizacion']; }
+        if (!empty($filtros['inicio_desde'])) {
+            $w[] = 'S.FECHA_INICIO >= :f_ini_d';
+            $params['f_ini_d'] = self::fechaSql($filtros['inicio_desde']);
+        }
+        if (!empty($filtros['inicio_hasta'])) {
+            $w[] = 'S.FECHA_INICIO < DATEADD(DAY, 1, :f_ini_h)';
+            $params['f_ini_h'] = self::fechaSql($filtros['inicio_hasta']);
+        }
         if (!empty($filtros['desde'])) {
             $w[] = 'S.FECHA_CREACION >= :f_desde';
             $params['f_desde'] = self::fechaSql($filtros['desde']);

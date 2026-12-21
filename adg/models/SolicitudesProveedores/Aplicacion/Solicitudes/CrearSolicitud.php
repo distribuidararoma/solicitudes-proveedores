@@ -65,11 +65,25 @@ class CrearSolicitud
             'tipo_id'     => Entrada::entero($entrada, 'tipo_id'),
             'asunto'      => Entrada::texto($entrada, 'asunto'),
             'observacion' => Entrada::texto($entrada, 'observacion'),
+            'fecha_inicio' => Entrada::texto($entrada, 'fecha_inicio'),
+            'fecha_fin'    => Entrada::texto($entrada, 'fecha_fin'),
         );
+        $hoy = date('Y-m-d');
         $v = new Validador();
         $v->campo('tipo_id', 'Tipo de solicitud', array(new Reglas\Entero(1)))
           ->campo('asunto', 'Asunto', array(new Reglas\Requerido(), new Reglas\LongitudMinima(5), new Reglas\LongitudMaxima(150)))
-          ->campo('observacion', 'Observacion', array(new Reglas\Requerido(), new Reglas\LongitudMinima(10), new Reglas\LongitudMaxima(8000)))
+          ->campo('observacion', 'Observacion', array(
+              new Reglas\Requerido(), new Reglas\LongitudMinima(10), new Reglas\LongitudMaxima($this->config['limites']['solicitud']),
+          ))
+          // Vigencia: desde cuando se necesita (inicia la tarea) y hasta cuando aplica
+          ->campo('fecha_inicio', 'La fecha inicial', array(
+              new Reglas\Requerido(), new Reglas\Fecha(),
+              new Reglas\Callback(function ($v) use ($hoy) { return $v >= $hoy; }, 'no puede ser anterior a hoy'),
+          ))
+          ->campo('fecha_fin', 'La fecha final', array(
+              new Reglas\Requerido(), new Reglas\Fecha(),
+              new Reglas\Callback(function ($v, $d) { return $d['fecha_inicio'] === '' || $v >= $d['fecha_inicio']; }, 'no puede ser anterior a la fecha inicial'),
+          ))
           ->validar($datos);
 
         $tipo = $this->tipoDisponible($actor, $datos['tipo_id']);
@@ -77,7 +91,11 @@ class CrearSolicitud
         $extTipo = trim($tipo['EXTENSIONES']) === '' ? $this->config['adjuntos']['ext_gestion'] : explode(',', $tipo['EXTENSIONES']);
 
         // Adjuntos libres
-        $adjuntos = $this->reglasAdjunto->normalizar(Entrada::lista($entrada, 'adjuntos'), $plantilla->requiereExcel() ? $this->config['adjuntos']['ext_gestion'] : $extTipo);
+        $adjuntos = $this->reglasAdjunto->normalizar(
+            Entrada::lista($entrada, 'adjuntos'),
+            $plantilla->requiereExcel() ? $this->config['adjuntos']['ext_gestion'] : $extTipo,
+            $this->config['adjuntos']['max_por_solicitud']
+        );
 
         // Plantilla Excel
         $filas = array();
@@ -100,7 +118,7 @@ class CrearSolicitud
         }
 
         $eventoId    = $this->eventoIndicado($actor, $entrada);
-        $solicitud   = Solicitud::nueva($actor, $tipo['ID'], $datos['asunto'], $datos['observacion'], $eventoId);
+        $solicitud   = Solicitud::nueva($actor, $tipo['ID'], $datos['asunto'], $datos['observacion'], $eventoId, $datos['fecha_inicio'], $datos['fecha_fin']);
         $repo        = $this->solicitudes;
         $detalle     = $this->detalle;
         $seguimiento = $this->seguimiento;

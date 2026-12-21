@@ -57,7 +57,7 @@ class VerSolicitud
             'comentarios' => $this->seguimiento->listarComentarios($id, $internos),
             'historial'   => $this->seguimiento->listarHistorial($id, $internos),
             'permisos'    => $permisos,
-            'asignables'  => $permisos['asignar_a_otros'] ? $this->asignables($actor) : array(),
+            'asignables'  => $permisos['asignar_a_otros'] ? $this->asignables($vista) : array(),
             'lectura_anterior' => $lecturaAnterior,
         );
     }
@@ -73,10 +73,11 @@ class VerSolicitud
         return $s;
     }
 
-    private function asignables(Actor $actor)
+    /** Candidatos: gestores de la organizacion de la solicitud (nunca de la otra). */
+    private function asignables(array $vista)
     {
         $roles = $this->config['roles'];
-        $org   = $this->config['gestor_filtra_por_organizacion'] ? $actor->organizacion() : '';
+        $org   = trim((string) $vista['ORGANIZACION_VENTA']);
         return $this->catalogo->listarGestores(array($roles['gerente'], $roles['auxiliar']), $org);
     }
 }

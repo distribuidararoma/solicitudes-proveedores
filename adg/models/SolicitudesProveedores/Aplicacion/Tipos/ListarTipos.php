@@ -25,7 +25,7 @@ class ListarTipos
         if ($actor->esAdministrador() && Entrada::booleano($entrada, 'incluir_inactivos')) {
             $filtros['solo_activos'] = false;
         }
-        if ($actor->esProveedor() && $this->config['tipos_filtra_por_organizacion']) {
+        if (!$actor->esAdministrador() && $this->config['tipos_filtra_por_organizacion']) {
             $filtros['organizacion'] = $actor->organizacion();
         }
 

@@ -11,7 +11,8 @@ use SolicitudesProveedores\Dominio\Puerto\SolicitudRepositorio;
  *
  *  SOLICITUD_CREADA      -> mercadeo (gerentes de la organizacion) y, opcionalmente, confirmacion al proveedor
  *  SOLICITUD_COMENTARIO  -> proveedor, cuando responde mercadeo (no las notas internas)
- *  SOLICITUD_ESTADO      -> proveedor, cuando mercadeo cambia el estado (con su comentario, si lo hay)
+ *  SOLICITUD_ESTADO      -> proveedor, cuando mercadeo cambia el estado o la devuelve (con el motivo)
+ *  SOLICITUD_REENVIADA   -> quien atiende la solicitud (o los gerentes), cuando el proveedor corrige y reenvia
  *
  * Un fallo de correo NUNCA interrumpe la operacion: se registra en el log de PHP y se continua.
  */
@@ -52,6 +53,9 @@ class NotificadorCorreo implements Notificador
                 case 'SOLICITUD_COMENTARIO':
                     $this->alResponder($s, $datos, 'Mercadeo respondio su solicitud #' . $s['ID'], 'Mercadeo respondio su solicitud', null);
                     break;
+                case 'SOLICITUD_REENVIADA':
+                    $this->alReenviar($s, $datos);
+                    break;
                 case 'SOLICITUD_ESTADO':
                     $this->alCambiarEstado($s, $datos);
                     break;
@@ -72,6 +76,7 @@ class NotificadorCorreo implements Notificador
             'Proveedor'   => $s['PROVEEDOR'] . ' (' . $s['CODIGO_SAP_PROVEEDOR'] . ')',
             'Creada por'  => $s['USUARIO'],
         );
+        $detalle = array_merge($detalle, $this->fechas($s));
         if (!empty($s['EVENTO'])) {
             $detalle['Evento comercial'] = $s['EVENTO'];
         }
@@ -92,7 +97,7 @@ class NotificadorCorreo implements Notificador
         }
     }
 
-    private function alResponder(array $s, array $datos, $asunto, $titulo, $extra)
+    private function alResponder(array $s, array $datos, $asunto, $titulo, $extra, $boton = 'Ver respuesta')
     {
         if ($this->esDelProveedor($datos)) {
             return;
@@ -109,19 +114,59 @@ class NotificadorCorreo implements Notificador
         if (!empty($datos['adjuntos'])) {
             $texto .= ($texto !== '' ? "\n\n" : '') . '(' . (int) $datos['adjuntos'] . ' archivo(s) adjunto(s): ingrese al modulo para verlos)';
         }
-        $this->enviar($asunto, $this->plantilla($s, $titulo, null, $detalle, $texto, 'Ver respuesta'), array($s['USUARIO_EMAIL']));
+        $this->enviar($asunto, $this->plantilla($s, $titulo, null, $detalle, $texto, $boton), array($s['USUARIO_EMAIL']));
     }
 
     private function alCambiarEstado(array $s, array $datos)
     {
         $nuevo    = isset($datos['estado']) ? $datos['estado'] : $s['ESTADO'];
         $anterior = isset($datos['anterior']) ? $datos['anterior'] : '';
+        if ($nuevo === EstadoSolicitud::DEVUELTO) {
+            $this->alResponder(
+                $s, $datos,
+                'Su solicitud #' . $s['ID'] . ' fue devuelta: requiere correcciones',
+                'Mercadeo devolvio su solicitud',
+                array('Cambio de estado' => EstadoSolicitud::etiqueta($anterior) . ' -> ' . EstadoSolicitud::etiqueta($nuevo)),
+                'Corregir y reenviar'
+            );
+            return;
+        }
         $this->alResponder(
             $s, $datos,
             'Su solicitud #' . $s['ID'] . ' ahora esta: ' . EstadoSolicitud::etiqueta($nuevo),
             'Actualizacion de su solicitud',
             array('Cambio de estado' => EstadoSolicitud::etiqueta($anterior) . ' -> ' . EstadoSolicitud::etiqueta($nuevo))
         );
+    }
+
+    /** El proveedor corrigio una solicitud devuelta y la reenvio: avisa a quien la atiende (o a los gerentes). */
+    private function alReenviar(array $s, array $datos)
+    {
+        $cfg = $this->config['correo'];
+        $detalle = array_merge(array(
+            'Solicitud' => '#' . $s['ID'] . ' - ' . $s['ASUNTO'],
+            'Tipo'      => $s['TIPO'],
+            'Proveedor' => $s['PROVEEDOR'] . ' (' . $s['CODIGO_SAP_PROVEEDOR'] . ')',
+        ), $this->fechas($s));
+        if (!empty($datos['cambios'])) {
+            $detalle['Correcciones'] = implode(', ', $datos['cambios']);
+        }
+        $destino = !empty($s['ASIGNADO_EMAIL'])
+            ? array($s['ASIGNADO_EMAIL'])
+            : $this->emailsGestores($cfg['roles_nuevas'], (string) $s['ORGANIZACION_VENTA']);
+        $this->enviar(
+            'Solicitud #' . $s['ID'] . ' corregida y reenviada por el proveedor',
+            $this->plantilla($s, 'Solicitud reenviada', 'El proveedor corrigio la solicitud devuelta y la envio nuevamente.', $detalle, isset($datos['comentario']) ? $datos['comentario'] : '', 'Revisar solicitud'),
+            $destino
+        );
+    }
+
+    private function fechas(array $s)
+    {
+        $f = array();
+        if (!empty($s['FECHA_INICIO'])) { $f['Fecha inicial'] = substr($s['FECHA_INICIO'], 0, 10); }
+        if (!empty($s['FECHA_FIN']))    { $f['Fecha final']   = substr($s['FECHA_FIN'], 0, 10); }
+        return $f;
     }
 
     /** El actor es el propio proveedor (o un usuario sin rol de mercadeo): no se le escribe al proveedor. */

@@ -47,7 +47,7 @@ class AnalizarDetalle
     {
         $plantilla = $this->plantillas->obtener($tipo['PLANTILLA']);
         $labSap    = $this->config['validar_material_del_laboratorio'] && $actor->esProveedor() ? $actor->codigoSap() : null;
-        $resultado = $plantilla->analizar($filas, $this->catalogo, $labSap, (int) $this->config['max_filas_excel']);
+        $resultado = $plantilla->analizar($filas, $this->catalogo, $labSap, (int) $this->config['max_filas_excel'], $actor->organizacion());
         $resultado['valido']   = empty($resultado['errores']);
         $resultado['total']    = count($resultado['filas']);
         $resultado['plantilla'] = $plantilla->codigo();

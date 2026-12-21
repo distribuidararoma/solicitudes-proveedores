@@ -20,8 +20,10 @@ class Solicitud
     private $asignadoA;
     private $procesoId;
     private $eventoId;
+    private $fechaInicio;
+    private $fechaFin;
 
-    public static function nueva(Actor $actor, $tipoId, $asunto, $observacion, $eventoId = null)
+    public static function nueva(Actor $actor, $tipoId, $asunto, $observacion, $eventoId = null, $fechaInicio = null, $fechaFin = null)
     {
         $s = new self();
         $s->tipoId             = (int) $tipoId;
@@ -33,6 +35,8 @@ class Solicitud
         $s->organizacion       = $actor->organizacion();
         $s->oficina            = $actor->oficina();
         $s->eventoId           = $eventoId ? (int) $eventoId : null;
+        $s->fechaInicio        = $fechaInicio;
+        $s->fechaFin           = $fechaFin;
         return $s;
     }
 
@@ -51,6 +55,8 @@ class Solicitud
         $s->oficina            = trim($f['OFICINA_VENTAS']);
         $s->asignadoA          = $f['ASIGNADO_A'] === null || $f['ASIGNADO_A'] === '' ? null : (int) $f['ASIGNADO_A'];
         $s->procesoId          = isset($f['PROCESO_ID']) ? (int) $f['PROCESO_ID'] : 0;
+        $s->fechaInicio        = empty($f['FECHA_INICIO']) ? null : substr($f['FECHA_INICIO'], 0, 10);
+        $s->fechaFin           = empty($f['FECHA_FIN']) ? null : substr($f['FECHA_FIN'], 0, 10);
         return $s;
     }
 
@@ -64,6 +70,18 @@ class Solicitud
         return $anterior;
     }
 
+    /** El proveedor corrige su solicitud devuelta: asunto, descripcion y vigencia. */
+    public function corregir($asunto, $observacion, $fechaInicio, $fechaFin)
+    {
+        if (!$this->estaDevuelta()) {
+            throw new ValidacionException('Solo se puede modificar una solicitud devuelta');
+        }
+        $this->asunto      = $asunto;
+        $this->observacion = $observacion;
+        $this->fechaInicio = $fechaInicio;
+        $this->fechaFin    = $fechaFin;
+    }
+
     public function cambiarEstado($nuevo)
     {
         EstadoSolicitud::asegurarTransicion($this->estado, $nuevo);
@@ -73,6 +91,7 @@ class Solicitud
     }
 
     public function estaFinalizada() { return $this->estado === EstadoSolicitud::FINALIZADO; }
+    public function estaDevuelta()   { return $this->estado === EstadoSolicitud::DEVUELTO; }
     public function estaAsignada()   { return $this->asignadoA !== null && $this->asignadoA > 0; }
 
     public function id()                 { return $this->id; }
@@ -87,4 +106,6 @@ class Solicitud
     public function asignadoA()          { return $this->asignadoA; }
     public function procesoId()          { return $this->procesoId; }
     public function eventoId()           { return $this->eventoId; }
+    public function fechaInicio()        { return $this->fechaInicio; }
+    public function fechaFin()           { return $this->fechaFin; }
 }

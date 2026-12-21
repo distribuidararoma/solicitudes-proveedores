@@ -12,7 +12,7 @@ class PlantillaLibre implements PlantillaDetalle
     public function requiereExcel() { return false; }
     public function columnas()      { return array(); }
 
-    public function analizar(array $filas, CatalogoRepositorio $catalogo, $codigoSapLaboratorio, $maxFilas)
+    public function analizar(array $filas, CatalogoRepositorio $catalogo, $codigoSapLaboratorio, $maxFilas, $organizacion = "")
     {
         return array('filas' => array(), 'errores' => array(), 'advertencias' => array());
     }

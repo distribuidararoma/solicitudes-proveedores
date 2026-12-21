@@ -4,13 +4,22 @@ namespace SolicitudesProveedores\Dominio\Puerto;
 /** Comentarios, adjuntos e historial de una solicitud. */
 interface SeguimientoRepositorio
 {
-    /** @return int id */
-    public function agregarComentario($solicitudId, $usuarioId, $texto, $interno);
+    /**
+     * @param string $tipo CHAT (conversacion), DEVOLUCION (mercadeo devuelve al proveedor) o RESPUESTA (cierre)
+     * @return int id
+     */
+    public function agregarComentario($solicitudId, $usuarioId, $texto, $interno, $tipo = 'CHAT');
 
     public function listarComentarios($solicitudId, $incluirInternos);
 
     /** @return int id */
     public function agregarAdjunto($solicitudId, $comentarioId, array $adjunto, $usuarioId, $esPlantilla);
+
+    /** Retira adjuntos iniciales (no del chat ni la plantilla) de la solicitud. */
+    public function retirarAdjuntos($solicitudId, array $ids);
+
+    /** Retira el Excel inicial de la solicitud (se reemplaza por uno nuevo). */
+    public function retirarPlantilla($solicitudId);
 
     public function listarAdjuntos($solicitudId, $incluirInternos);
 

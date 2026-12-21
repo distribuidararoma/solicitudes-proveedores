@@ -54,7 +54,7 @@ class AsignarSolicitud
         if ($s->asignadoA() === $destinoId) {
             throw new ValidacionException('La solicitud ya esta asignada a ese usuario');
         }
-        $destino = $this->validarDestino($destinoId);
+        $destino = $this->validarDestino($destinoId, $s->organizacion());
 
         $anterior    = $s->asignar($destinoId);
         $repo        = $this->solicitudes;
@@ -71,13 +71,18 @@ class AsignarSolicitud
         return array('id' => $s->id(), 'asignado_a' => $destinoId, 'asignado_nombre' => $destino['NOMBRE']);
     }
 
-    private function validarDestino($usuarioId)
+    private function validarDestino($usuarioId, $organizacionSolicitud)
     {
         $u     = $this->catalogo->obtenerUsuario($usuarioId);
         $roles = $this->config['roles'];
         $validos = array((int) $roles['gerente'], (int) $roles['auxiliar'], (int) $roles['administrador']);
         if ($u === null || $u['ESTADO'] !== 'A' || !in_array((int) $u['ROLES_ID'], $validos, true)) {
             throw new ValidacionException('El usuario destino no es un gestor activo de mercadeo', array('usuario_id' => 'No valido'));
+        }
+        // Independencia entre organizaciones: solo se asigna a personal de la organizacion de la solicitud
+        $orgDestino = trim((string) $u['ORGANIZACION_VENTA']);
+        if ($organizacionSolicitud !== '' && (int) $u['ROLES_ID'] !== (int) $roles['administrador'] && $orgDestino !== $organizacionSolicitud) {
+            throw new ValidacionException('El usuario destino pertenece a otra organizacion', array('usuario_id' => 'Otra organizacion'));
         }
         return $u;
     }

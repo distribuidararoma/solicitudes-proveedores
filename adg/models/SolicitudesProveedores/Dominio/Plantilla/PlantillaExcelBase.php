@@ -70,6 +70,34 @@ abstract class PlantillaExcelBase implements PlantillaDetalle
         return $catalogo->buscarMateriales($codigos, $codigoSapLaboratorio);
     }
 
+    /** Codigo de oficina: sin espacios, mayuscula; si Excel borro ceros a la izquierda, se rellena a 4. */
+    protected function normalizarOficina($valor)
+    {
+        $o = strtoupper(preg_replace('/\s+/', '', (string) $valor));
+        return ctype_digit($o) && strlen($o) < 4 ? str_pad($o, 4, '0', STR_PAD_LEFT) : $o;
+    }
+
+    /** @return array codigo => descripcion de las oficinas de ventas de la organizacion */
+    protected function oficinas(array $codigos, CatalogoRepositorio $catalogo, $organizacion)
+    {
+        $codigos = array_values(array_unique(array_filter($codigos, 'strlen')));
+        return empty($codigos) ? array() : $catalogo->buscarOficinas($organizacion, $codigos);
+    }
+
+    /** Valida la oficina de ventas de una fila. @return string|null codigo valido */
+    protected function validarOficina($codigo, array $mapa, $filaNum, array &$errores)
+    {
+        if ($codigo === '') {
+            $this->error($errores, $filaNum, 'oficina_ventas', 'OFICINA_VENTAS es obligatoria');
+            return null;
+        }
+        if (!isset($mapa[$codigo])) {
+            $this->error($errores, $filaNum, 'oficina_ventas', 'La oficina de ventas ' . $codigo . ' no existe para su organizacion');
+            return null;
+        }
+        return $codigo;
+    }
+
     /**
      * Valida que el codigo exista y este activo.
      * @return array|null material encontrado

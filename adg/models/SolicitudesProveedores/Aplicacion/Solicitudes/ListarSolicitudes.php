@@ -31,6 +31,8 @@ class ListarSolicitudes
             'asignacion' => in_array($asignac, array('sin_asignar', 'mias', 'todas'), true) && $actor->esGestor() ? $asignac : 'todas',
             'proveedor'  => $actor->esGestor() ? Entrada::entero($entrada, 'proveedor') : 0,
             'tipo_id'    => Entrada::entero($entrada, 'tipo_id'),
+            'organizacion' => $actor->esAdministrador() && isset($this->config['organizaciones'][Entrada::texto($entrada, 'organizacion')])
+                ? Entrada::texto($entrada, 'organizacion') : '',
             'asignado_a' => $actor->esGestor() ? Entrada::entero($entrada, 'asignado_a') : 0,
             'texto'      => substr(Entrada::texto($entrada, 'texto'), 0, 100),
             'desde'      => Entrada::fecha($entrada, 'desde'),

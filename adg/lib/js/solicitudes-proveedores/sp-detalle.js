@@ -15,6 +15,7 @@
      */
     abrir: function (id, op) {
       op = op || {};
+      if (op.catalogos && op.catalogos.limites) { SP.limites = $.extend({}, SP.limites, op.catalogos.limites); }
       const estado = { id: id, pestana: op.pestana || 'detalle', datos: null, cargador: null, primeraCarga: true };
       const drawer = SP.drawer.abrir({
         completo: true,
@@ -108,6 +109,7 @@
     drawer.$el.find('.sp-drawer__body').off();
     const $body = drawer.cuerpo(
       avisoNovedades(d) +
+      bannerDevolucion(d) +
       progreso(s) +
       barraAcciones(d) +
       '<nav class="sp-subnav" role="tablist">' +
@@ -132,6 +134,7 @@
     });
 
     eventosAcciones(estado, $body);
+    eventosReenvio(estado, $body);
     eventosDetalle(estado, $body);
     if (d.permisos.comentar) { eventosComposer(estado, $body); }
   }
@@ -148,12 +151,40 @@
       { e: 'EN_CURSO', t: 'En gestion', f: s.FECHA_INICIO_GESTION },
       { e: 'FINALIZADO', t: 'Finalizada', f: s.FECHA_FINALIZACION }
     ];
-    const actual = pasos.findIndex(function (p) { return p.e === s.ESTADO; });
+    const devuelta = s.ESTADO === 'DEVUELTO';
+    if (devuelta) { pasos[1] = { e: 'DEVUELTO', t: 'Devuelta al proveedor', f: s.FECHA_DEVOLUCION }; }
+    const actual = devuelta ? 1 : pasos.findIndex(function (p) { return p.e === s.ESTADO; });
     return '<div class="sp-steps" aria-label="Progreso de la solicitud">' + pasos.map(function (p, i) {
       return (i ? '<span class="sp-steps__sep"></span>' : '') +
-        '<span class="sp-step-dot ' + (i <= actual ? 'is-active' : '') + '">' + (i < actual || s.ESTADO === 'FINALIZADO' ? SP.icono('check') : i + 1) + '</span>' +
+        '<span class="sp-step-dot ' + (devuelta && i === 1 ? 'is-dev' : (i <= actual ? 'is-active' : '')) + '">' + (i < actual || s.ESTADO === 'FINALIZADO' ? SP.icono('check') : i + 1) + '</span>' +
         '<span>' + (i === actual ? '<b>' + p.t + '</b>' : p.t) + (p.f ? '<br><small class="sp-muted">' + SP.fmt.fecha(p.f) + '</small>' : '') + '</span>';
     }).join('') + '</div>';
+  }
+
+  /** Ultimo comentario de un tipo (DEVOLUCION / RESPUESTA). */
+  function ultimoComentario(d, tipo) {
+    const lista = d.comentarios.filter(function (c) { return c.TIPO === tipo; });
+    return lista.length ? lista[lista.length - 1] : null;
+  }
+
+  /**
+   * Solicitud devuelta: el proveedor ve el motivo en rojo y puede reenviarla;
+   * mercadeo ve que esta en pausa esperando al proveedor.
+   */
+  function bannerDevolucion(d) {
+    const s = d.solicitud;
+    if (s.ESTADO !== 'DEVUELTO') { return ''; }
+    const dev = ultimoComentario(d, 'DEVOLUCION');
+    const motivo = dev ? '<div class="sp-banner__text">' + SP.esc(dev.COMENTARIO) + '</div>' : '';
+    if (d.esProveedor) {
+      return '<div class="sp-banner sp-banner--dev" role="alert">' + SP.icono('alert') + '<div style="flex:1;min-width:0">' +
+        '<b>Mercadeo devolvio su solicitud' + (dev ? ' · ' + SP.esc(dev.USUARIO) : '') + '</b>' + motivo +
+        '<small>Modifique la solicitud (descripcion, adjuntos o el archivo Excel) y reenviela. Mientras tanto el tiempo de gestion de mercadeo esta en pausa.</small></div>' +
+        (d.permisos.reenviar ? '<button type="button" class="sp-btn sp-btn--dev" data-accion="reenviar">' + SP.icono('arrow') + 'Corregir y reenviar</button>' : '') + '</div>';
+    }
+    return '<div class="sp-banner sp-banner--dev" role="status">' + SP.icono('clock') + '<div style="flex:1;min-width:0">' +
+      '<b>Devuelta al proveedor</b>' + motivo +
+      '<small>El tiempo de ejecucion esta en pausa hasta que el proveedor la reenvie.</small></div></div>';
   }
 
   function barraAcciones(d) {
@@ -174,8 +205,8 @@
       html += '<button type="button" class="sp-btn sp-btn--sm" data-accion="tomar">' + SP.icono('user') + 'Asignarme</button>';
     }
     (p.estados_destino || []).forEach(function (e) {
-      html += '<button type="button" class="sp-btn sp-btn--sm sp-btn--primary" data-accion="estado" data-estado="' + e + '">' +
-        SP.icono(e === 'FINALIZADO' ? 'check' : 'arrow') + SP.esc(SP.ACCION_ESTADO[e] || SP.ESTADOS[e]) + '</button>';
+      html += '<button type="button" class="sp-btn sp-btn--sm ' + (e === 'DEVUELTO' ? 'sp-btn--dev' : 'sp-btn--primary') + '" data-accion="estado" data-estado="' + e + '">' +
+        SP.icono(e === 'FINALIZADO' ? 'check' : (e === 'DEVUELTO' ? 'refresh' : 'arrow')) + SP.esc(SP.ACCION_ESTADO[e] || SP.ESTADOS[e]) + '</button>';
     });
     return html + '</div>';
   }
@@ -213,13 +244,22 @@
       const $b = $(this);
       const destino = $b.data('estado');
       const finalizar = destino === 'FINALIZADO';
+      const devolver = destino === 'DEVUELTO';
+      const sinAsignar = s.ASIGNADO_A ? '' : ' Quedara asignada a usted.';
       SP.confirmar({
-        titulo: finalizar ? 'Finalizar solicitud #' + s.ID : 'Iniciar gestion de la solicitud #' + s.ID,
+        titulo: finalizar ? 'Finalizar solicitud #' + s.ID : (devolver ? 'Devolver solicitud #' + s.ID + ' al proveedor' : 'Iniciar gestion de la solicitud #' + s.ID),
         mensaje: finalizar
-          ? 'El proveedor vera este comentario de cierre. La solicitud no se podra reabrir.'
-          : (s.ASIGNADO_A ? 'La solicitud pasara a "En curso".' : 'La solicitud pasara a "En curso" y quedara asignada a usted.'),
-        ok: finalizar ? 'Finalizar' : 'Iniciar gestion',
-        campo: { etiqueta: finalizar ? 'Comentario de cierre' : 'Comentario (opcional)', requerido: finalizar, minimo: 5, placeholder: finalizar ? 'Ej.: Descuentos aplicados en SAP desde el 1 de noviembre.' : '' }
+          ? 'El proveedor vera esta respuesta en el detalle de su solicitud. La solicitud no se podra reabrir.'
+          : (devolver
+            ? 'El proveedor vera este mensaje en rojo y debera reenviar la solicitud. El tiempo de ejecucion se pausa hasta que la reenvie.' + sinAsignar
+            : 'La solicitud pasara a "En curso".' + sinAsignar),
+        ok: finalizar ? 'Finalizar' : (devolver ? 'Devolver' : 'Iniciar gestion'),
+        peligro: devolver,
+        campo: {
+          etiqueta: finalizar ? 'Respuesta de mercadeo' : (devolver ? 'Motivo de la devolucion' : 'Comentario (opcional)'),
+          requerido: finalizar || devolver, minimo: 5, maximo: SP.limites.mercadeo,
+          placeholder: finalizar ? 'Ej.: Descuentos aplicados en SAP desde el 1 de noviembre.' : (devolver ? 'Ej.: Falta el codigo del material 100245. Corrija el Excel y reenvie.' : '')
+        }
       }).then(function (comentario) {
         if (comentario === null) { return; }
         SP.boton.cargando($b, 'Guardando...');
@@ -227,6 +267,15 @@
           recargar(estado, 'Estado actualizado a "' + SP.ESTADOS[destino] + '"');
         }, function (err) { SP.boton.restaurar($b); SP.toast(err.message, 'error'); });
       });
+    });
+  }
+
+  /* ----------------------------- Reenvio ----------------------------- */
+
+  function eventosReenvio(estado, $body) {
+    $body.on('click', '[data-accion=reenviar]', function () {
+      // El proveedor corrige la solicitud (descripcion, adjuntos, Excel) y la reenvia
+      SP.corregirSolicitud(estado.datos, function () { recargar(estado, 'Solicitud reenviada a mercadeo'); });
     });
   }
 
@@ -246,8 +295,22 @@
       meta('Tipo / proceso', SP.esc(s.TIPO) + '<div class="sp-cell-sub">' + SP.esc(s.PROCESO || '') + '</div>') +
       meta('Responsable', SP.persona(s.ASIGNADO)) +
       meta('Evento comercial', s.EVENTO ? SP.esc(s.EVENTO) : '<span class="sp-muted">No asociada</span>') +
-      meta(abiertos ? 'Tiempo abierta' : 'Tiempo de resolucion', SP.fmt.duracion(s.MINUTOS)) +
+      meta('Fecha inicial', s.FECHA_INICIO ? SP.fmt.fecha(s.FECHA_INICIO, false) : '<span class="sp-muted">—</span>') +
+      meta('Fecha final', s.FECHA_FIN ? SP.fmt.fecha(s.FECHA_FIN, false) : '<span class="sp-muted">—</span>') +
+      meta('Tiempo restante', SP.restante(s)) +
+      meta('Tiempo de ejecucion', s.MIN_EJECUCION === null || s.MIN_EJECUCION === undefined
+        ? '<span class="sp-muted">Sin iniciar (aun sin responsable)</span>'
+        : SP.fmt.duracion(s.MIN_EJECUCION) + '<div class="sp-cell-sub">Desde la asignacion; no cuenta el tiempo devuelta</div>') +
+      meta(abiertos ? 'Tiempo desde la creacion' : 'Creacion a cierre', SP.fmt.duracion(s.MINUTOS)) +
       '</dl>';
+
+    // Respuesta de mercadeo (cierre): se ve en el detalle, no solo en el chat
+    if (s.RESPUESTA) {
+      const resp = ultimoComentario(d, 'RESPUESTA');
+      html += '<div class="sp-section"><h3 class="sp-section__title">Respuesta de mercadeo</h3>' +
+        '<div class="sp-banner sp-banner--resp">' + SP.icono('check') + '<div style="flex:1;min-width:0"><div class="sp-banner__text">' + SP.esc(s.RESPUESTA) + '</div>' +
+        '<small>' + (resp ? SP.esc(resp.USUARIO) + ' · ' : '') + SP.fmt.fecha(s.FECHA_RESPUESTA || s.FECHA_FINALIZACION) + '</small></div></div></div>';
+    }
 
     html += '<div class="sp-section"><h3 class="sp-section__title">Observacion</h3><p class="sp-prose">' + SP.esc(s.OBSERVACION || 'Sin observacion') + '</p></div>';
 
@@ -299,11 +362,14 @@
     }
     d.comentarios.forEach(function (c) {
       const adj = porComentario[c.ID] || [];
-      html += '<article class="sp-msg ' + (+c.INTERNO ? 'sp-msg--interno' : '') + (c._nuevo ? ' sp-msg--nuevo' : '') + '">' +
+      const tipoMsg = +c.INTERNO ? 'interno' : (c.TIPO === 'DEVOLUCION' ? 'devolucion' : (c.TIPO === 'RESPUESTA' ? 'respuesta' : 'chat'));
+      html += '<article class="sp-msg sp-msg--' + tipoMsg + (c._nuevo ? ' sp-msg--nuevo' : '') + '">' +
         '<span class="sp-avatar ' + (+c.ES_PROVEEDOR ? 'sp-avatar--prov' : '') + '">' + SP.esc(SP.iniciales(c.USUARIO)) + '</span>' +
         '<div class="sp-msg__body"><div class="sp-msg__head"><span class="sp-msg__author">' + SP.esc(c.USUARIO) + '</span>' +
         (+c.ES_PROVEEDOR ? '<span class="sp-tag">Proveedor</span>' : '<span class="sp-tag sp-tag--brand">Mercadeo</span>') +
         (+c.INTERNO ? '<span class="sp-tag sp-tag--warn">' + SP.icono('lock') + ' Nota interna</span>' : '') +
+        (c.TIPO === 'DEVOLUCION' ? '<span class="sp-tag sp-tag--dev">Devolucion</span>' : '') +
+        (c.TIPO === 'RESPUESTA' ? '<span class="sp-tag sp-tag--resp">Respuesta de cierre</span>' : '') +
         (c._nuevo ? '<span class="sp-tag sp-tag--nuevo">Nuevo</span>' : '') +
         '<span class="sp-msg__time" title="' + SP.esc(SP.fmt.fecha(c.FECHA)) + '">' + SP.fmt.relativo(c.FECHA) + '</span></div>' +
         (c.COMENTARIO ? '<div class="sp-msg__text">' + SP.esc(c.COMENTARIO) + '</div>' : '') +
@@ -313,13 +379,15 @@
     html += '</div>';
 
     if (d.permisos.comentar) {
+      const limite = d.esProveedor ? SP.limites.solicitud : SP.limites.mercadeo;
       html += '<div class="sp-composer" data-composer>' +
         '<label class="sp-sr" for="sp-comentario">Nuevo comentario</label>' +
-        '<textarea id="sp-comentario" name="comentario_nuevo" maxlength="8000" placeholder="Escriba un comentario... Puede pegar un pantallazo con Ctrl+V"></textarea>' +
+        '<textarea id="sp-comentario" name="comentario_nuevo" maxlength="' + limite + '" placeholder="Escriba un comentario... Puede pegar un pantallazo con Ctrl+V"></textarea>' +
         '<div class="sp-files" data-archivos></div>' +
         '<div class="sp-composer__bar">' +
           '<label class="sp-btn sp-btn--ghost sp-btn--sm" title="Adjuntar archivos">' + SP.icono('clip') + 'Adjuntar<input type="file" multiple hidden data-input-archivos></label>' +
           (d.permisos.comentar_interno ? '<label class="sp-switch" title="Solo la ve el equipo de mercadeo"><input type="checkbox" data-interno><span></span>Nota interna</label>' : '') +
+          '<span class="sp-contador" data-contador></span>' +
           '<span class="sp-composer__hint"><span class="sp-kbd">Ctrl</span> + <span class="sp-kbd">V</span> pega imagenes · <span class="sp-kbd">Ctrl</span> + <span class="sp-kbd">Enter</span> envia</span>' +
           '<button type="button" class="sp-btn sp-btn--primary sp-btn--sm" data-enviar>' + SP.icono('chat') + 'Enviar</button>' +
         '</div></div>';
@@ -334,6 +402,7 @@
     const adj = cat.adjuntos || {};
     const $composer = $body.find('[data-composer]');
     const $lista = $composer.find('[data-archivos]');
+    SP.contador($composer.find('textarea'), $composer.find('[data-contador]'), estado.datos.esProveedor ? SP.limites.solicitud : SP.limites.mercadeo);
 
     estado.cargador = new SP.Cargador({
       extensiones: adj.ext_gestion || [],
@@ -369,7 +438,7 @@
         })
         .then(function () {
           estado.cargador.limpiar();
-          $composer.find('textarea').val('');
+          $composer.find('textarea').val('').trigger('input');
           estado.pestana = 'conversacion';
           recargar(estado, 'Comentario enviado');
         }, function (err) {
@@ -388,7 +457,7 @@
   function panelHistorial(d) {
     if (!d.historial.length) { return SP.vacio('Sin movimientos', '', 'history'); }
     return '<ol class="sp-timeline">' + d.historial.slice().reverse().map(function (h) {
-      return '<li' + (h._nuevo ? ' class="is-nuevo"' : '') + '><span class="sp-timeline__dot ' + (h.ESTADO_NUEVO === 'FINALIZADO' ? 'sp-timeline__dot--fin' : (h.EVENTO === 'ESTADO' || h.EVENTO === 'CREADA' ? 'sp-timeline__dot--brand' : '')) + '"></span>' +
+      return '<li' + (h._nuevo ? ' class="is-nuevo"' : '') + '><span class="sp-timeline__dot ' + (h.ESTADO_NUEVO === 'FINALIZADO' ? 'sp-timeline__dot--fin' : (h.ESTADO_NUEVO === 'DEVUELTO' ? 'sp-timeline__dot--dev' : (h.EVENTO === 'ESTADO' || h.EVENTO === 'CREADA' || h.EVENTO === 'REENVIADA' ? 'sp-timeline__dot--brand' : ''))) + '"></span>' +
         '<div class="sp-timeline__text">' + textoEvento(h) + '</div>' +
         '<div class="sp-timeline__time">' + SP.fmt.fecha(h.FECHA) + (h.DETALLE ? ' · ' + SP.esc(h.DETALLE) : '') + '</div></li>';
     }).join('') + '</ol>';
@@ -402,6 +471,7 @@
         if (h.ASIGNADO_NUEVO === h.USUARIO && !h.ASIGNADO_ANTERIOR) { return quien + ' tomo la solicitud'; }
         return quien + (h.ASIGNADO_ANTERIOR ? ' reasigno de ' + SP.esc(h.ASIGNADO_ANTERIOR) + ' a ' : ' asigno a ') + '<b>' + SP.esc(h.ASIGNADO_NUEVO) + '</b>';
       case 'ESTADO': return quien + ' cambio el estado ' + SP.badge(h.ESTADO_ANTERIOR) + ' → ' + SP.badge(h.ESTADO_NUEVO);
+      case 'REENVIADA': return quien + ' reenvio la solicitud a mercadeo';
       case 'COMENTARIO': return quien + ' agrego un comentario';
       case 'COMENTARIO_INTERNO': return quien + ' agrego una nota interna';
       default: return quien + ' ' + SP.esc(h.EVENTO.toLowerCase());

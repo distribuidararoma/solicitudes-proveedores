@@ -25,8 +25,10 @@ class ControladorHttp
         'ver'              => 'solicitudes.ver',
         'asignar'          => 'solicitudes.asignar',
         'cambiar_estado'   => 'solicitudes.estado',
+        'reenviar'         => 'solicitudes.reenviar',
         'comentar'         => 'solicitudes.comentar',
         'dashboard'        => 'dashboard',
+        'reporte'          => 'reporte',
     );
 
     public function __construct(Contenedor $contenedor)
