@@ -7,7 +7,7 @@ use SolicitudesProveedores\Dominio\Puerto\Notificador;
 use SolicitudesProveedores\Dominio\Puerto\SolicitudRepositorio;
 
 /**
- * Envia correos con la funcion Enviar_email_notificacion() de adg/resources/PHPMailer/Email.php (PHPMailer).
+ * Envia correos con la funcion Enviar_email_notificacion() de adg/resources/PhPMailer/Email.php (PHPMailer).
  *
  *  SOLICITUD_CREADA      -> mercadeo (gerentes de la organizacion) y, opcionalmente, confirmacion al proveedor
  *  SOLICITUD_COMENTARIO  -> proveedor, cuando responde mercadeo (no las notas internas)

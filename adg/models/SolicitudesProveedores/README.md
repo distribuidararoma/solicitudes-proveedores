@@ -204,7 +204,7 @@ Cubren escapado SQL, máquina de estados, permisos por rol, plantillas Excel, va
 
 ## Notificaciones por correo
 
-`Infraestructura/Notificacion/NotificadorCorreo.php` envía correos con `Enviar_email_notificacion()` de `adg/resources/PHPMailer/Email.php` (PHPMailer). Se configura en `config.php` → `correo` (`activo`, `remitente`, `roles_nuevas`, `confirmar_al_proveedor`, `url_modulo`, `logos`).
+`Infraestructura/Notificacion/NotificadorCorreo.php` envía correos con `Enviar_email_notificacion()` de `adg/resources/PhPMailer/Email.php` (PHPMailer). Se configura en `config.php` → `correo` (`activo`, `remitente`, `roles_nuevas`, `confirmar_al_proveedor`, `url_modulo`, `logos`).
 
 | Evento | Destinatario |
 |---|---|
