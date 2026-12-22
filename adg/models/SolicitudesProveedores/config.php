@@ -67,6 +67,8 @@ return array(
         // Bitacora de cada intento de envio y su error (carpeta logs de adg). Vacio = solo error_log de PHP
         'archivo_log' => dirname(dirname(dirname(__FILE__))) . '/logs/solicitudes-proveedores-correo.log',
         'remitente' => 'Solicitudes de Proveedores',
+        // Tope total de archivos adjuntos en el correo a mercadeo (MB). 0 = solo enlaces
+        'max_mb_adjuntos' => 15,
         // Ruta de Email.php (en el servidor: /var/www/adg/resources/PhPMailer/Email.php)
         'ruta_email' => dirname(dirname(dirname(__FILE__))) . '/resources/PhPMailer/Email.php',
         // Roles de mercadeo que reciben el aviso de una solicitud nueva (de la organizacion de la solicitud)

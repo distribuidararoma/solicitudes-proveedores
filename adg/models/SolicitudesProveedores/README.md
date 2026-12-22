@@ -216,3 +216,23 @@ Cubren escapado SQL, máquina de estados, permisos por rol, plantillas Excel, va
 
 El logo del correo depende de la organización de venta (1000 → `logo_cm.jpg`, 2000 → `logo_roma.jpg`). Un fallo de envío se registra en el log de PHP y no interrumpe la operación. Requiere que `PASS` esté definido en `resources/Email.php`. Para apagarlo: `'activo' => false`.
 Cubren escapado SQL, máquina de estados, permisos por rol e independencia entre organizaciones, devolución/reenvío/cierre y creación con fechas (casos de uso con repositorios en memoria), plantillas Excel, validador y adjuntos. No requieren base de datos.
+
+### Adjuntos en el correo
+
+El correo a mercadeo (solicitud nueva y reenviada) lleva los enlaces a los archivos del proveedor (Excel de descuentos / bonificados y adjuntos) y se los pasa a `Email.php` para adjuntarlos, hasta `max_mb_adjuntos` MB en total.
+
+`Email.php` debe recibir el 5o parametro. En la firma:
+
+```php
+function Enviar_email_notificacion($titulo, $html, $remitente, $destinatarios, $adjuntos = array())
+```
+
+(conservando los nombres que ya tengan los 4 primeros) y antes de `$mail->send()`:
+
+```php
+foreach ($adjuntos as $ruta => $nombre) {
+    $mail->addAttachment($ruta, $nombre);
+}
+```
+
+Sin ese cambio el correo sale igual, solo con los enlaces.

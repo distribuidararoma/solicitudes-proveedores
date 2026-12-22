@@ -88,7 +88,7 @@ class Contenedor
             if (empty($cfg['correo']['activo'])) {
                 return new NotificadorNulo();
             }
-            return new NotificadorCorreo($c->obtener('repo.solicitudes'), $c->obtener('repo.catalogo'), $cfg);
+            return new NotificadorCorreo($c->obtener('repo.solicitudes'), $c->obtener('repo.catalogo'), $cfg, null, $c->obtener('repo.seguimiento'));
         });
         $this->registrar('transaccion', function () use ($db) { return new MssqlTransaccion($db); });
 

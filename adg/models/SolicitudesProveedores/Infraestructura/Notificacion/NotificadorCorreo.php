@@ -4,6 +4,7 @@ namespace SolicitudesProveedores\Infraestructura\Notificacion;
 use SolicitudesProveedores\Dominio\EstadoSolicitud;
 use SolicitudesProveedores\Dominio\Puerto\CatalogoRepositorio;
 use SolicitudesProveedores\Dominio\Puerto\Notificador;
+use SolicitudesProveedores\Dominio\Puerto\SeguimientoRepositorio;
 use SolicitudesProveedores\Dominio\Puerto\SolicitudRepositorio;
 
 /**
@@ -22,12 +23,14 @@ class NotificadorCorreo implements Notificador
     private $catalogo;
     private $config;
     private $remitente;
+    private $seguimiento;
 
-    /** @var callable function ($titulo, $html, $remitente, $destinatarios "a;b") : string JSON o '' */
+    /** @var callable function ($titulo, $html, $remitente, $destinatarios "a;b", array $adjuntos ruta => nombre) : string JSON o '' */
     private $emisor;
 
-    public function __construct(SolicitudRepositorio $solicitudes, CatalogoRepositorio $catalogo, array $config, $emisor = null)
+    public function __construct(SolicitudRepositorio $solicitudes, CatalogoRepositorio $catalogo, array $config, $emisor = null, SeguimientoRepositorio $seguimiento = null)
     {
+        $this->seguimiento = $seguimiento;
         $this->solicitudes = $solicitudes;
         $this->catalogo    = $catalogo;
         $this->config      = $config;
@@ -96,9 +99,11 @@ class NotificadorCorreo implements Notificador
         }
 
         $gestores = $this->emailsGestores($cfg['roles_nuevas'], (string) $s['ORGANIZACION_VENTA']);
-        $this->enviar(
+        $archivos = $this->archivosSolicitud($s['ID']);
+        $this->enviarConArchivos(
+            $archivos,
             'Nueva solicitud de proveedor #' . $s['ID'] . ' - ' . $s['ASUNTO'],
-            $this->plantilla($s, 'Nueva solicitud de proveedor', 'Un proveedor registro una nueva solicitud.', $detalle, $s['OBSERVACION'], 'Revisar solicitud'),
+            $this->plantilla($s, 'Nueva solicitud de proveedor', 'Un proveedor registro una nueva solicitud.', $detalle, $s['OBSERVACION'], 'Revisar solicitud', $archivos),
             $gestores
         );
 
@@ -168,9 +173,11 @@ class NotificadorCorreo implements Notificador
         $destino = !empty($s['ASIGNADO_EMAIL'])
             ? array($s['ASIGNADO_EMAIL'])
             : $this->emailsGestores($cfg['roles_nuevas'], (string) $s['ORGANIZACION_VENTA']);
-        $this->enviar(
+        $archivos = $this->archivosSolicitud($s['ID']);
+        $this->enviarConArchivos(
+            $archivos,
             'Solicitud #' . $s['ID'] . ' corregida y reenviada por el proveedor',
-            $this->plantilla($s, 'Solicitud reenviada', 'El proveedor corrigio la solicitud devuelta y la envio nuevamente.', $detalle, isset($datos['comentario']) ? $datos['comentario'] : '', 'Revisar solicitud'),
+            $this->plantilla($s, 'Solicitud reenviada', 'El proveedor corrigio la solicitud devuelta y la envio nuevamente.', $detalle, isset($datos['comentario']) ? $datos['comentario'] : '', 'Revisar solicitud', $archivos),
             $destino
         );
     }
@@ -203,7 +210,60 @@ class NotificadorCorreo implements Notificador
 
     // ------------------------------------------------------------------ envio
 
-    private function enviar($asunto, $html, array $destinatarios)
+    /** Archivos iniciales de la solicitud (Excel de descuentos / bonificados y adjuntos del proveedor). */
+    private function archivosSolicitud($solicitudId)
+    {
+        $lista = array();
+        if ($this->seguimiento === null) {
+            return $lista;
+        }
+        foreach ($this->seguimiento->listarAdjuntos((int) $solicitudId, false) as $a) {
+            if (empty($a['COMENTARIO_ID'])) {
+                $lista[] = $a;
+            }
+        }
+        return $lista;
+    }
+
+    /**
+     * Descarga los archivos a temporales para adjuntarlos al correo y los borra al terminar.
+     * Si uno no se puede descargar o se pasa del tope, el correo sale igual: su enlace va en el cuerpo.
+     */
+    private function enviarConArchivos(array $archivos, $asunto, $html, array $destinatarios)
+    {
+        $maximo = (int) (isset($this->config['correo']['max_mb_adjuntos']) ? $this->config['correo']['max_mb_adjuntos'] : 0) * 1048576;
+        $temporales = array();
+        $total = 0;
+        foreach ($archivos as $a) {
+            if ($maximo <= 0) {
+                break;
+            }
+            // Lee como mucho lo que falta para el tope (+1 byte para saber si se pasa)
+            $contenido = @file_get_contents($a['URL'], false, stream_context_create(array('http' => array('timeout' => 15))), 0, $maximo - $total + 1);
+            if ($contenido === false) {
+                $this->log('AVISO "' . $asunto . '": no se pudo descargar para adjuntar ' . $a['URL']);
+                continue;
+            }
+            if ($total + strlen($contenido) > $maximo) {
+                $this->log('AVISO "' . $asunto . '": ' . $a['NOMBRE_ORIGINAL'] . ' supera el tope de adjuntos, va solo el enlace');
+                continue;
+            }
+            $ruta = tempnam(sys_get_temp_dir(), 'sp_');
+            if ($ruta === false || file_put_contents($ruta, $contenido) === false) {
+                $this->log('AVISO "' . $asunto . '": no se pudo crear el temporal de ' . $a['NOMBRE_ORIGINAL']);
+                continue;
+            }
+            $total += strlen($contenido);
+            $temporales[$ruta] = $a['NOMBRE_ORIGINAL'];
+        }
+        // Sin "finally": el servidor puede ser anterior a PHP 5.5. enviar() no lanza por fallos de correo.
+        $this->enviar($asunto, $html, $destinatarios, $temporales);
+        foreach (array_keys($temporales) as $ruta) {
+            @unlink($ruta);
+        }
+    }
+
+    private function enviar($asunto, $html, array $destinatarios, array $adjuntos = array())
     {
         $validos = array();
         foreach ($destinatarios as $d) {
@@ -216,7 +276,7 @@ class NotificadorCorreo implements Notificador
             $this->log('ERROR "' . $asunto . '": sin destinatarios validos (recibidos: ' . json_encode($destinatarios) . ')');
             return;
         }
-        $respuesta = call_user_func($this->emisor, $asunto, $html, $this->remitente, implode(';', $validos));
+        $respuesta = call_user_func($this->emisor, $asunto, $html, $this->remitente, implode(';', $validos), $adjuntos);
         $json = json_decode((string) $respuesta, true);
         if (!is_array($json) || !isset($json['Tipo']) || $json['Tipo'] !== 'success') {
             $this->log('ERROR "' . $asunto . '" para ' . implode(';', $validos) . ': '
@@ -227,7 +287,7 @@ class NotificadorCorreo implements Notificador
     }
 
     /** Usa Enviar_email_notificacion() y captura su "echo" para no ensuciar la respuesta JSON del modulo. */
-    public function emitirConPhpMailer($titulo, $html, $remitente, $destinatarios)
+    public function emitirConPhpMailer($titulo, $html, $remitente, $destinatarios, array $adjuntos = array())
     {
         $archivo = $this->config['correo']['ruta_email'];
         if (!function_exists('Enviar_email_notificacion')) {
@@ -243,7 +303,8 @@ class NotificadorCorreo implements Notificador
         }
         ob_start();
         try {
-            \Enviar_email_notificacion($titulo, $html, $remitente, $destinatarios);
+            // El 5o parametro requiere que Email.php lo reciba (ver README); si no, PHP lo ignora
+            \Enviar_email_notificacion($titulo, $html, $remitente, $destinatarios, $adjuntos);
         } catch (\Exception $e) {
             ob_end_clean();
             return json_encode(array('Tipo' => 'error', 'Msj' => $e->getMessage()));
@@ -256,7 +317,7 @@ class NotificadorCorreo implements Notificador
 
     // ------------------------------------------------------------------ HTML
 
-    private function plantilla(array $s, $titulo, $intro, array $detalle, $texto, $textoBoton)
+    private function plantilla(array $s, $titulo, $intro, array $detalle, $texto, $textoBoton, array $archivos = array())
     {
         $cfg   = $this->config['correo'];
         $e     = function ($v) { return htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8'); };
@@ -282,6 +343,13 @@ class NotificadorCorreo implements Notificador
         if ($texto !== null && trim($texto) !== '') {
             $h .= '<div style="padding:10px 14px;background:#f9f9f9;border-left:4px solid #1a5fb4;margin-bottom:16px">'
                 . nl2br($e(trim($texto))) . '</div>';
+        }
+        if (!empty($archivos)) {
+            $h .= '<p style="margin:0 0 6px"><b>Archivos de la solicitud</b></p><ul style="margin:0 0 16px;padding-left:20px">';
+            foreach ($archivos as $a) {
+                $h .= '<li style="margin-bottom:4px"><a href="' . $e($a['URL']) . '">' . $e($a['NOMBRE_ORIGINAL']) . '</a></li>';
+            }
+            $h .= '</ul>';
         }
         if (!empty($cfg['url_modulo'])) {
             $sep = strpos($cfg['url_modulo'], '?') === false ? '?' : '&';
